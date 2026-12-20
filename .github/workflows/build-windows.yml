@@ -1,0 +1,50 @@
+name: Build Windows app
+
+on:
+  push:
+    branches:
+      - feature/duplicates-offline-index
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+        env:
+          NODE_OPTIONS: --openssl-legacy-provider
+
+      - name: Show available scripts
+        run: npm run
+
+      - name: Build the app
+        run: npm run build:prod
+        env:
+          NODE_OPTIONS: --openssl-legacy-provider
+
+      - name: Package for Windows
+        run: npx --yes electron-builder --win --publish never
+        env:
+          NODE_OPTIONS: --openssl-legacy-provider
+        continue-on-error: true
+
+      - name: Upload the finished files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Video-Hub-Windows
+          path: |
+            dist/**
+            dist_electron/**
+            release/**
+            out/**
+          if-no-files-found: warn

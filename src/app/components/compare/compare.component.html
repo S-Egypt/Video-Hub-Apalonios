@@ -1,0 +1,106 @@
+<div class="cmp">
+  @if (!left() || !right()) {
+    <div class="empty">
+      <h2>Compare two videos</h2>
+      <p>Select exactly two videos with the checkboxes in the <b>table view</b> and press <b>⇄ Compare</b>,
+        or press <b>Compare</b> on a duplicate group / a match of “Check new files”.</p>
+    </div>
+  } @else {
+
+    <div class="cards">
+      @for (side of ['left', 'right']; track side) {
+        @let i = side === 'left' ? left() : right();
+        <div class="card">
+          <div class="chead">
+            <span class="side">{{ side === 'left' ? 'A' : 'B' }}</span>
+            <b class="ell" [title]="i!.name">{{ i!.name }}</b>
+            @if (!i!.online) { <span class="badge off">offline</span> }
+            @if (!i!.element) { <span class="badge new">new file</span> }
+          </div>
+          <div class="path">{{ i!.path }}</div>
+          @if (i!.filmstrip) { <div class="strip" [style.backgroundImage]="'url(' + i!.filmstrip + ')'"></div> }
+          <div class="row">
+            <button class="dbtn small" [disabled]="!i!.online" (click)="open(i)">Open</button>
+            <button class="dbtn small" [disabled]="!i!.online" (click)="reveal(i)">Show</button>
+            <button class="dbtn small danger" [disabled]="!canRemove(side === 'left' ? 'right' : 'left')" (click)="keep(side === 'left' ? 'left' : 'right')"
+                    [title]="'Keep this one and move the other to the Recycle Bin'">
+              {{ confirm() === side ? 'Click again – recycle the other' : 'Keep this, recycle the other' }}
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+
+    <div class="row">
+      <button class="dbtn" (click)="swap()">⇄ Swap A / B</button>
+      <button class="dbtn" (click)="openBoth()" [disabled]="!canGrab()">Open both in player</button>
+    </div>
+
+    <table class="props">
+      <tr><th></th><th>A</th><th>B</th></tr>
+      @for (r of rows(); track r.label) {
+        <tr>
+          <td class="lab">{{ r.label }}</td>
+          <td [class.better]="r.better === 'left'">{{ r.left }}</td>
+          <td [class.better]="r.better === 'right'">{{ r.right }}</td>
+        </tr>
+      }
+    </table>
+    <div class="hint">Green = the better value. Bitrate and codec details need “Media info” in the Maintenance tab for library videos.</div>
+
+    <h3>Frame comparison</h3>
+    @if (!canGrab()) {
+      <div class="hint err">Frames can only be compared while both files are on connected drives.</div>
+    } @else {
+      <div class="row">
+        <div class="seg">
+          <button [class.active]="mode() === 'side'" (click)="mode.set('side')">Side by side</button>
+          <button [class.active]="mode() === 'blend'" (click)="mode.set('blend')">Blend</button>
+          <button [class.active]="mode() === 'swipe'" (click)="mode.set('swipe')">Swipe</button>
+        </div>
+        <label>B is offset by
+          <input type="number" step="0.5" style="width: 80px" [ngModel]="ui.compareOffset()" (ngModelChange)="onOffset($event)"> s
+        </label>
+        <span class="hint">(time in B = time in A + offset; filled in automatically for clips)</span>
+      </div>
+
+      <div class="row">
+        <button class="dbtn small" (click)="step(-5)">−5 s</button>
+        <button class="dbtn small" (click)="step(-1)">−1 s</button>
+        <input type="range" class="grow" [min]="range().min" [max]="range().max" step="1" [ngModel]="t()" (ngModelChange)="onTime($event)">
+        <button class="dbtn small" (click)="step(1)">+1 s</button>
+        <button class="dbtn small" (click)="step(5)">+5 s</button>
+        <b>A {{ time(t()) }}</b> · <b>B {{ time(t() + ui.compareOffset()) }}</b>
+        @if (loading()) { <span class="hint">loading…</span> }
+      </div>
+
+      @if (mode() === 'blend') {
+        <div class="row"><label class="grow">A ◂ ▸ B <input type="range" min="0" max="100" [ngModel]="blend()" (ngModelChange)="blend.set(+$event)"></label></div>
+      }
+      @if (mode() === 'swipe') {
+        <div class="row"><label class="grow">A ◂ ▸ B <input type="range" min="0" max="100" [ngModel]="swipe()" (ngModelChange)="swipe.set(+$event)"></label></div>
+      }
+
+      @if (frames().a || frames().b) {
+        @if (mode() === 'side') {
+          <div class="frames">
+            <figure><img [src]="frames().a || ''"><figcaption>A</figcaption></figure>
+            <figure><img [src]="frames().b || ''"><figcaption>B</figcaption></figure>
+          </div>
+        } @else {
+          <div class="stack">
+            <img class="base" [src]="frames().a || ''">
+            @if (mode() === 'blend') {
+              <img class="over" [src]="frames().b || ''" [style.opacity]="blend() / 100">
+            } @else {
+              <img class="over" [src]="frames().b || ''" [style.clipPath]="'inset(0 0 0 ' + swipe() + '%)'">
+              <div class="line" [style.left.%]="swipe()"></div>
+            }
+          </div>
+        }
+      } @else if (!loading()) {
+        <div class="hint">Move the slider to load frames.</div>
+      }
+    }
+  }
+</div>

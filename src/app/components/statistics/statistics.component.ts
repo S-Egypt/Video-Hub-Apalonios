@@ -1,3 +1,4 @@
+import { FolderExtractService } from '../../services/folder-extract.service';
 import type { OnInit, OnDestroy } from '@angular/core';
 import { ChangeDetectorRef, input, output } from '@angular/core';
 import { Component, Input } from '@angular/core';
@@ -81,7 +82,8 @@ export class StatisticsComponent implements OnInit, OnDestroy {
   constructor(
     public cd: ChangeDetectorRef,
     public sourceFolderService: SourceFolderService,
-    public imageElementService: ImageElementService
+    public imageElementService: ImageElementService,
+    public folderExtract: FolderExtractService,
   ) { }
 
   ngOnInit() {
@@ -200,10 +202,8 @@ export class StatisticsComponent implements OnInit, OnDestroy {
     });
 
     if (!pathAlreadyExists) {
-      const nextIndex: number = this.pickNextIndex(this.inputFolders());
-      this.inputFolders()[nextIndex] = { path: filePath, watch: false };
-      this.sourceFolderService.sourceFolderConnected[nextIndex] = true;
-      (window as any).myElectron.sendToMain('start-watching-folder', nextIndex, filePath, false);
+      // choose what is extracted for this folder (and with which settings) before anything is scanned
+      this.folderExtract.openAdd(filePath, false);
     }
 
     this.cd.detectChanges();

@@ -5,11 +5,15 @@ export type AllowedScreenshotHeight = 144 | 216 | 288 | 360 | 432 | 504;
 
 export type AllowedScreenshotHeightString = '144' | '216' | '288' | '360' | '432' | '504';
 
+import type { FolderExtractSettings, FolderFilters } from './folder-extract';
+
 export type ResolutionString = '' | 'SD' | '720' | '720+' | '1080' | '1080+' | '4K' | '4K+';
 
 export interface SourceFolder {
   path: string;
   watch: boolean;
+  extract?: FolderExtractSettings; // per-folder extraction choices; missing = hub defaults
+  filters?: FolderFilters;         // per-folder filters (file types, minimum length); missing = take everything
 }
 
 export type InputSources = Record<number, SourceFolder>;
@@ -53,6 +57,12 @@ export interface ImageElement {
   playlist?: number;             // timestamp of when user clicked `add to playlist`
   tags?: string[];               // tags associated with this particular file
   year?: number;                 // optional tag to track the year of the video
+  audioBitrate?: number;         // kbps of the main audio stream (0 = no audio / unknown)
+  videoBitrate?: number;         // kbps of the video stream
+  audioCodec?: string;           // e.g. `aac`
+  videoCodec?: string;           // e.g. `h264`
+  audioChannels?: number;        // 2 = stereo
+  mediaInfoChecked?: boolean;    // true once ffprobe details above were read
   // ========================================================================
   // Stripped out and not saved in the VHA file
   // ------------------------------------------------------------------------

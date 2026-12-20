@@ -331,3 +331,8 @@
     width: calc(100% - 45px);
   }
 }
+
+// table view: leave room for the column header (rows are 36px high, the header is 34px)
+.gallery-container.table-view {
+  margin-top: 34px;
+}

@@ -1,0 +1,79 @@
+<div class="act">
+  <h2>Progress</h2>
+  <p class="hint">Everything that runs in the background, live: scans, import, thumbnails / clips, fingerprints, duplicate search, new-file checks and the drive monitor.</p>
+
+  @for (w of act.warnings(); track w.inputSource) {
+    <div class="warn">
+      <b>A scan was held back.</b> It found only {{ w.found }} of the {{ w.known }} videos the hub knows in <span class="path">{{ folderPath(w.inputSource) }}</span>
+      (a drive that is half asleep or could not be read completely looks like this). <b>Nothing was removed.</b>
+      If you really deleted those files, remove them from the hub:
+      <div class="row">
+        <button class="dbtn small danger" (click)="cleanup(w.inputSource)">Remove missing videos from the hub</button>
+        <button class="dbtn small" (click)="act.dismissWarning(w.inputSource)">Keep everything</button>
+      </div>
+    </div>
+  }
+
+  <section>
+    <h3>Running now ({{ running().length }})</h3>
+    @if (!running().length && !bulk.moveState()) { <div class="hint">Nothing is running.</div> }
+
+    @for (t of running(); track t.key) {
+      <div class="task">
+        <div class="head">
+          <b>{{ t.title }}</b>
+          <span class="grow"></span>
+          @if (t.stop) { <button class="dbtn small" (click)="stop(t)">Stop</button> }
+        </div>
+        <div class="bar" [class.indeterminate]="t.indeterminate"><div class="fill" [style.width.%]="t.indeterminate ? 30 : percent(t)"></div></div>
+        <div class="stats">
+          @if (!t.indeterminate) { <span><b>{{ t.done }}</b> / {{ t.total }} ({{ percent(t) }}%)</span> }
+          <span>elapsed {{ elapsed(t) }}</span>
+          @if (rate(t)) { <span>{{ rate(t) }}</span> }
+          @if (eta(t)) { <span>about {{ eta(t) }} left</span> }
+          @for (c of t.counters; track c.label) { @if (c.value) { <span>{{ c.label }}: <b>{{ c.value }}</b></span> } }
+        </div>
+        @if (t.current) { <div class="path">{{ t.current }}</div> }
+      </div>
+    }
+
+    @if (bulk.moveState(); as m) {
+      <div class="task"><div class="head"><b>Moving files</b></div>
+        <div class="bar"><div class="fill" [style.width.%]="m.total ? m.done / m.total * 100 : 0"></div></div>
+        <div class="stats"><span><b>{{ m.done }}</b> / {{ m.total }}</span>@if (m.failed) { <span>failed: {{ m.failed }}</span> }</div>
+      </div>
+    }
+  </section>
+
+  @if (dup.thumbFailures().length) {
+    <section>
+      <h3>Could not be read ({{ dup.thumbFailures().length }})</h3>
+      <ul class="list">
+        @for (f of dup.thumbFailures().slice(0, 30); track f.idx) { <li><b>{{ f.fileName }}</b> – {{ f.reason }}</li> }
+      </ul>
+    </section>
+  }
+
+  <section>
+    <h3>Recently finished</h3>
+    @if (!act.history().length) { <div class="hint">Nothing has finished yet.</div> }
+    <table class="tbl">
+      @for (h of act.history(); track h.finishedAt + h.title) {
+        <tr>
+          <td class="t">{{ time(h.finishedAt) }}</td>
+          <td><span class="dot {{ h.state }}"></span> {{ h.title }}</td>
+          <td>{{ h.summary }}</td>
+          <td class="t">{{ duration(h.startedAt, h.finishedAt) }}</td>
+        </tr>
+      }
+    </table>
+  </section>
+
+  <section>
+    <h3>Drive &amp; scan events</h3>
+    @if (!act.feed().length) { <div class="hint">No events yet.</div> }
+    <ul class="list feed">
+      @for (e of act.feed(); track e.at + e.text) { <li class="{{ e.kind }}"><span class="t">{{ time(e.at) }}</span> {{ e.text }}</li> }
+    </ul>
+  </section>
+</div>

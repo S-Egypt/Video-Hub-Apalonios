@@ -1,0 +1,28 @@
+.header { position: absolute; top: 32px; right: 0; z-index: 40; display: flex; align-items: center; height: 34px; box-sizing: border-box; padding: 0 8px; background: #d8d8d8; border-bottom: 1px solid #999; font-size: 12px; font-weight: 600; color: #333; transition: left .3s; }
+.header.dark { background: #1a1a1a; border-bottom-color: #333; color: #bbb; }
+.cell { flex: none; padding: 0 6px; overflow: hidden; white-space: nowrap; box-sizing: border-box; }
+.cell.flex { flex: 1 1 0; min-width: 120px; }
+.cell.chk { width: 30px; padding: 0; text-align: center; }
+.cell.right { text-align: right; } .cell.center { text-align: center; }
+.sortable { cursor: pointer; } .sortable:hover { color: #3b82f6; }
+.arrow { font-size: 9px; }
+.col-btn { position: relative; flex: none; margin-left: 4px; }
+.col-btn button { font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.menu { position: absolute; right: 0; top: 24px; background: #eee; color: #222; border: 1px solid #888; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; box-shadow: 0 3px 8px rgba(0,0,0,.35); min-width: 150px; font-weight: 400; }
+.header.dark .menu { background: #2a2a2a; color: #ddd; }
+
+.bulk { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 300; background: #eee; border: 1px solid #777; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.45); padding: 8px 12px; max-width: 94vw; font-size: 12px; color: #222; }
+.bulk.dark { background: #262626; color: #ddd; border-color: #555; }
+.buttons, .panel { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.panel { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(128,128,128,.4); }
+.line { margin-bottom: 6px; } .line a { cursor: pointer; color: #3b82f6; margin-left: 8px; }
+button { cursor: pointer; padding: 4px 10px; border-radius: 5px; border: 1px solid rgba(128,128,128,.7); background: rgba(128,128,128,.15); color: inherit; font-size: 12px; }
+button:hover:not([disabled]) { background: rgba(128,128,128,.32); }
+button[disabled] { opacity: .4; cursor: default; }
+button.active { background: #3b82f6; color: #fff; border-color: #3b82f6; }
+button.danger { border-color: #c0392b; color: #d9534f; }
+.tags input { padding: 4px 8px; min-width: 220px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; width: 100%; }
+.chip { background: #729aff; color: #fff; border-radius: 9px; padding: 1px 8px; cursor: pointer; }
+.chip:hover { background: #c0392b; }
+.hint { opacity: .7; }

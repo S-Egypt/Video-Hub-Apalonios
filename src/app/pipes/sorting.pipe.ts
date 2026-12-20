@@ -9,6 +9,14 @@ export type SortType = 'default'
                      | 'alphabetAsc2'
                      | 'alphabetDesc'
                      | 'alphabetDesc2'
+                     | 'audioBitrateAsc'
+                     | 'audioBitrateDesc'
+                     | 'bitrateAsc'
+                     | 'bitrateDesc'
+                     | 'folderAsc'
+                     | 'folderDesc'
+                     | 'resolutionAsc'
+                     | 'resolutionDesc'
                      | 'aspectRatioAsc'
                      | 'aspectRatioDesc'
                      | 'createdAsc'
@@ -43,6 +51,14 @@ type SortOrderType =  keyof ImageElement | 'folderSize' | 'alphabetical' | 'aspe
 const sortMapping: Partial<Record<SortType, [SortOrderType, boolean]>> = {
   alphabetAsc:     ['alphabetical', true],
   alphabetDesc:    ['alphabetical', false],
+  audioBitrateAsc:  ['audioBitrate', true],
+  audioBitrateDesc: ['audioBitrate', false],
+  bitrateAsc:       ['bitrate',      true],
+  bitrateDesc:      ['bitrate',      false],
+  folderAsc:        ['partialPath',  true],
+  folderDesc:       ['partialPath',  false],
+  resolutionAsc:    ['height',       true],
+  resolutionDesc:   ['height',       false],
   aspectRatioAsc:  ['aspectRatio',  true],
   aspectRatioDesc: ['aspectRatio',  false],
   createdAsc:      ['birthtime',    true],

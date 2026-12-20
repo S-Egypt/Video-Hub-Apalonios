@@ -1,0 +1,16 @@
+:host { display: block; }
+.drv { padding: 12px 20px 60px; max-width: 1000px; margin: 0 auto; font-size: 13px; }
+section { margin-bottom: 26px; padding-bottom: 12px; border-bottom: 1px solid rgba(128,128,128,.3); }
+h2 { margin: 0 0 8px; font-size: 18px; }
+.hint { opacity: .75; font-size: 12px; margin: 6px 0; line-height: 1.4; }
+.row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.list { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.list th, .list td { text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(128,128,128,.25); }
+.path { word-break: break-all; font-size: 12px; opacity: .85; }
+.badge { padding: 1px 8px; border-radius: 9px; font-size: 11px; color: #fff; } .badge.on { background: #2e8b57; } .badge.off { background: #b8860b; }
+label { display: flex; flex-direction: column; gap: 4px; } label.check { flex-direction: row; align-items: center; gap: 6px; }
+textarea { width: 100%; max-width: 420px; font-family: monospace; }
+.dbtn { padding: 5px 12px; border-radius: 4px; border: 1px solid rgba(128,128,128,.6); background: rgba(128,128,128,.15); color: inherit; cursor: pointer; margin-right: 6px; }
+.dbtn:hover:not([disabled]) { background: rgba(128,128,128,.3); } .dbtn[disabled] { opacity: .4; cursor: default; }
+.dbtn.small { padding: 2px 8px; font-size: 12px; } .dbtn.primary { background: #3b82f6; color: #fff; border-color: #3b82f6; }
+.log { list-style: none; margin: 0; padding: 0; font-size: 12px; max-height: 220px; overflow: auto; } .ok { color: #2e8b57; } .err { color: #e05555; }

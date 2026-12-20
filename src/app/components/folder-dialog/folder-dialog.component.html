@@ -1,0 +1,187 @@
+@if (fe.dialog(); as d) {
+  <div class="backdrop" (click)="fe.close()"></div>
+  <div class="panel">
+    <h3>{{ title(d) }}</h3>
+    <div class="path">{{ folderPath(d) }}</div>
+
+    <!-- ===================== add / edit: step 1 ===================== -->
+    @if (d.mode !== 'extract' && step === 1) {
+
+      <h4>Create for the videos of this folder</h4>
+      <label class="check"><input type="checkbox" [(ngModel)]="form.thumbnail"> <span><b>Thumbnail</b> – the picture in the gallery</span></label>
+      <label class="check"><input type="checkbox" [(ngModel)]="form.storyboard"> <span><b>Storyboard</b> – the filmstrip shown when you hover a video</span></label>
+      <label class="check"><input type="checkbox" [(ngModel)]="form.clips"> <span><b>Preview clip</b> – short snippets that play in the clip view</span></label>
+      <label class="check"><input type="checkbox" [(ngModel)]="form.fingerprint"> <span><b>Duplicate fingerprint</b> – lets the library find duplicates, also while the drive is offline</span></label>
+      <div class="hint">Anything you switch off is skipped for this folder; you can create it later at any time (Folders tab → Extract).</div>
+
+      @if (form.thumbnail || form.storyboard) {
+        <h4>Thumbnail &amp; storyboard settings</h4>
+        <label class="check"><input type="checkbox" [(ngModel)]="form.customThumbs"> <span>Use settings of its own for this folder (otherwise the hub settings: {{ library.hubSettings().height }} px)</span></label>
+        @if (form.customThumbs) {
+          <div class="grid">
+            <label>Picture height
+              <select [(ngModel)]="form.height">@for (h of heights; track h) { <option [ngValue]="h">{{ h }} px</option> }</select>
+            </label>
+            @if (form.storyboard) {
+              <label>Screenshots per video
+                <select [(ngModel)]="form.fixed"><option [ngValue]="true">a fixed number</option><option [ngValue]="false">one every N minutes</option></select>
+              </label>
+              <label>{{ form.fixed ? 'Number of screenshots' : 'Minutes between screenshots' }}
+                <input type="number" min="1" max="60" [(ngModel)]="form.n">
+              </label>
+            }
+          </div>
+        }
+      }
+
+      @if (form.clips) {
+        <h4>Preview clip settings</h4>
+        @if (!hubClipsOff()) {
+          <label class="check"><input type="checkbox" [(ngModel)]="form.customClips"> <span>Use settings of its own for this folder</span></label>
+        } @else {
+          <div class="hint">The hub does not make clips yet, so choose the clip settings for this folder:</div>
+        }
+        @if (form.customClips || hubClipsOff()) {
+          <div class="grid">
+            <label>Clip height
+              <select [(ngModel)]="form.clipHeight">@for (h of heights; track h) { <option [ngValue]="h">{{ h }} px</option> }</select>
+            </label>
+            <label>Snippets per clip <input type="number" min="1" max="20" [(ngModel)]="form.clipSnippets"></label>
+            <label>Seconds per snippet <input type="number" min="1" max="10" [(ngModel)]="form.clipSnippetLength"></label>
+          </div>
+        }
+      }
+
+      @if (form.fingerprint) {
+        <h4>Fingerprint sampling</h4>
+        <label class="check"><input type="checkbox" [(ngModel)]="form.samplingCustom"> <span>Use sampling of its own for this folder (otherwise the global setting from the Maintenance tab)</span></label>
+        @if (form.samplingCustom) {
+          <div class="grid">
+            <label>Sample
+              <select [(ngModel)]="form.sInterval">@for (i of samplingIntervals; track i.seconds) { <option [ngValue]="i.seconds">{{ i.label }}</option> }</select>
+            </label>
+            <label>Max samples for long videos <input type="number" min="0" max="500" [(ngModel)]="form.sLongSamples"></label>
+            <label>…videos longer than (minutes) <input type="number" min="1" [(ngModel)]="form.sLongMinutes"></label>
+          </div>
+          <div class="hint">{{ samplingExample(form.sLongSamples, form.sLongMinutes, form.sInterval) }}</div>
+        }
+      }
+
+      <h4>Filters</h4>
+      <label class="check"><input type="checkbox" [(ngModel)]="form.filtersOn"> <span>Only take some of the files of this folder</span></label>
+      @if (form.filtersOn) {
+        <div class="grid">
+          <label>File types
+            <select [(ngModel)]="form.typeMode">
+              <option value="all">all supported types</option><option value="only">only these types</option><option value="except">all except these types</option>
+            </select>
+          </label>
+          @if (form.typeMode !== 'all') { <label>Types <input type="text" style="width: 170px" [(ngModel)]="form.typesText" placeholder="e.g. mp4, mkv, avi"></label> }
+          <label>Minimum length
+            <span class="inline"><input type="number" min="0" [(ngModel)]="form.minValue">
+              <select [(ngModel)]="form.minUnit"><option value="s">seconds</option><option value="min">minutes</option></select></span>
+          </label>
+        </div>
+        <div class="grid">
+          <label>Frame rate: at least <input type="number" min="0" max="240" [(ngModel)]="form.minFps"> fps</label>
+          <label>…and at most <input type="number" min="0" max="240" [(ngModel)]="form.maxFps"> fps</label>
+        </div>
+        <div class="hint">0 = no limit. Frame rate is read when the video is imported (e.g. at least 24 skips slideshow-like files; at most 30 skips 60 fps ones).</div>
+        <div class="hint">A different minimum for specific types (it replaces the minimum above for that type, e.g. gif 5 s, mp4 2 min):</div>
+        @for (row of form.perType; track $index) {
+          <div class="pt">
+            <input type="text" style="width: 90px" [(ngModel)]="row.ext" placeholder="type">
+            at least <input type="number" min="0" style="width: 70px" [(ngModel)]="row.value">
+            <select [(ngModel)]="row.unit"><option value="s">seconds</option><option value="min">minutes</option></select>
+            <button class="dbtn small" (click)="removeType($index)">✕</button>
+          </div>
+        }
+        <button class="dbtn small" (click)="addType()">+ Add a minimum for one type</button>
+        <div class="hint">Files that do not pass are not imported. Their length is remembered, so they are not read again at every scan.</div>
+      }
+
+      @if (d.mode === 'add') {
+        <h4>Keeping it up to date</h4>
+        <label class="check"><input type="checkbox" [(ngModel)]="form.monitor"> <span>Monitor this folder in the background (new, moved and deleted videos are picked up automatically)</span></label>
+      }
+
+      <div class="buttons">
+        <button class="dbtn" (click)="fe.close()">Cancel</button>
+        @if (d.mode === 'add') { <button class="dbtn primary" (click)="submitAdd(d)">Add folder</button> }
+        @else { <button class="dbtn primary" (click)="save(d)" [disabled]="loading">{{ loading ? 'Checking…' : 'Save' }}</button> }
+      </div>
+    }
+
+    <!-- ===================== edit: step 2 (existing data) ===================== -->
+    @if (d.mode === 'edit' && step === 2) {
+      <div class="warn">
+        <b>New videos always use the new settings.</b> Tick below what should <b>also</b> be applied to videos that are already
+        in the hub – leave everything unticked to keep everything that exists exactly as it is.
+      </div>
+
+      @for (r of rows; track r.key) {
+        <div class="row-box">
+          <div class="rt"><b>{{ r.label }}</b> <span class="why">({{ r.why }})</span></div>
+          <div class="hint">{{ r.have }} of {{ r.total }} videos have them already · {{ r.missing }} do not.</div>
+          @if (r.key === 'fingerprint' && r.why === 'sampling changed') {
+            <label class="check"><input type="checkbox" [(ngModel)]="r.fill"> <span>Re-index this folder's videos with the new sampling (the old fingerprints are replaced)</span></label>
+          } @else if (r.missing > 0) {
+            <label class="check"><input type="checkbox" [(ngModel)]="r.fill"> <span>Create them for the {{ r.missing }} videos that do not have them yet</span></label>
+          }
+          @if (r.canRegen) {
+            <label class="check danger"><input type="checkbox" [(ngModel)]="r.regen"> <span>Overwrite the {{ r.have }} existing ones with the new settings</span></label>
+          }
+        </div>
+      }
+
+      @if (filterInfo.changed) {
+        <div class="row-box">
+          <div class="rt"><b>Filters</b> <span class="why">(changed)</span></div>
+          @if (filterInfo.failing > 0) {
+            <div class="hint">{{ filterInfo.failing }} videos that are already in the hub do not match the new filters.</div>
+            <label class="check danger"><input type="checkbox" [(ngModel)]="filterInfo.remove"> <span>Remove them from the hub (the files on your disk are not touched)</span></label>
+          } @else {
+            <div class="hint">All videos that are in the hub match the new filters.</div>
+          }
+          <label class="check"><input type="checkbox" [(ngModel)]="filterInfo.scanNow"> <span>Scan this folder now (imports videos that the new filters allow)</span></label>
+        </div>
+      }
+
+      <div class="buttons">
+        <button class="dbtn" (click)="step = 1">‹ Back</button>
+        <button class="dbtn primary" (click)="confirmEdit(d)">
+          {{ primaryLabel() }}
+        </button>
+      </div>
+      @if (overwriteCount() > 0) {
+        <div class="hint err">{{ overwriteCount() }} existing files will be replaced (the old file is only replaced once the new one is complete).</div>
+      }
+    }
+
+    <!-- ===================== extract / re-extract ===================== -->
+    @if (d.mode === 'extract') {
+      @if (loading) { <div class="hint">Checking what is already extracted…</div> }
+      @else {
+        <p class="hint">Tick what you want to create now. Settings of this folder are used. Everything you do not tick stays as it is.</p>
+        @for (r of rows; track r.key) {
+          <div class="row-box">
+            <div class="rt"><b>{{ r.label }}</b>@if (r.why) { <span class="why"> ({{ r.why }})</span> }</div>
+            <div class="hint">{{ r.have }} of {{ r.total }} videos have them · {{ r.missing }} missing</div>
+            <label class="check"><input type="checkbox" [(ngModel)]="r.fill" [disabled]="r.missing === 0"> <span>Create for the {{ r.missing }} videos that do not have them</span></label>
+            @if (r.canRegen) {
+              <label class="check danger"><input type="checkbox" [(ngModel)]="r.regen"> <span>Re-create the {{ r.have }} existing ones (overwrite)</span></label>
+            }
+            @if (r.key === 'clips' && (r.fill || r.regen) && hubClipsOff() && !fe.resolved(d.idx).aspects.clips) {
+              <div class="hint">Uses the default clip settings (4 snippets of 1 s, 144 px). Open “Settings…” first to change them.</div>
+            }
+          </div>
+        }
+        <div class="buttons">
+          <button class="dbtn" (click)="fe.close()">Cancel</button>
+          <button class="dbtn primary" (click)="runExtract(d)" [disabled]="!anythingChosen()">Start</button>
+        </div>
+        @if (overwriteCount() > 0) { <div class="hint err">{{ overwriteCount() }} existing files will be replaced.</div> }
+      }
+    }
+  </div>
+}

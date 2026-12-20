@@ -20,7 +20,10 @@ import type { Stats } from 'fs';
 
 import type { FinalObject, ImageElement, ScreenshotSettings, InputSources, ResolutionString } from '../interfaces/final-object.interface';
 import { NewImageElement } from '../interfaces/final-object.interface';
-import { startFileSystemWatching, resetWatchers } from './main-extract-async';
+import { mediaFieldsFromProbe } from './main-mediainfo';
+import {
+  startFileSystemWatching, resetWatchers, resetOnlineStates, startMaintenanceTimers, probeRoot, announceConnected, startFoldersOneByOne
+} from './main-extract-async';
 
 interface ResolutionMeta {
   label: ResolutionString;
@@ -372,7 +375,7 @@ function getBitrate(fileSize: number, duration: number): number {
      const fps = metadata.streams[0].r_frame_rate;
      const fpsParts = fps.split('/');
      const evalFps = Number(fpsParts[0]) / Number(fpsParts[1]); // FPS is a fraction like `24000/1001`
-     return Math.round(evalFps);
+     return Number.isFinite(evalFps) ? Math.round(evalFps) : 0;
    } else {
      return 0;
    }
@@ -421,41 +424,44 @@ function computeNumberOfScreenshots(screenshotSettings: ScreenshotSettings, dura
  * @param pathToFile  -- path to file
  * @param stats -- Stats from `fs.stat(pathToFile)`
  */
-function hashFileAsync(pathToFile: string, stats: Stats): Promise<string> {
-  return new Promise((resolve, reject) => {
+export function hashFileAsync(pathToFile: string, stats: Stats): Promise<string> {
+  // Never rejects / throws: a locked or flaky file must not stall the import queue.
+  // On read trouble, fall back to a hash of path + size + mtime so the file is still imported.
+  const fallback = (): string =>
+    hasher('md5').update('fallback|' + pathToFile + '|' + stats.size + '|' + Math.round(stats.mtimeMs)).digest('hex');
+
+  return new Promise((resolve) => {
     const sampleSize = 16 * 1024;
     const sampleThreshold = 128 * 1024;
     const fileSize = stats.size;
-    let data: Buffer;
 
     if (fileSize < sampleThreshold) {
       fs.readFile(pathToFile, (err, data2) => {
-        if (err) { throw err; }
+        if (err) { resolve(fallback()); return; }
         // append the file size to the data
         const buf = Buffer.concat([data2, Buffer.from(fileSize.toString())]);
         // make the magic happen!
-        const hash = hasher('md5').update(buf.toString('hex')).digest('hex');
-        resolve(hash);
+        resolve(hasher('md5').update(buf.toString('hex')).digest('hex'));
       }); // too small, just read the whole file
     } else {
-      data = Buffer.alloc(sampleSize * 3);
+      const data = Buffer.alloc(sampleSize * 3);
       fs.open(pathToFile, 'r', (err, fd) => {
-        fs.read(fd, data, 0, sampleSize, 0, (err2, bytesRead, buffer) => { // read beginning of file
-          fs.read(fd, data, sampleSize, sampleSize, Math.floor(fileSize / 2), (err3, bytesRead2, buffer2) => {
-            fs.read(fd, data, sampleSize * 2, sampleSize, fileSize - sampleSize, (err4, bytesRead3, buffer3) => {
-              fs.close(fd, (err5) => {
+        if (err || fd === undefined) { resolve(fallback()); return; }
+        fs.read(fd, data, 0, sampleSize, 0, (err2) => { // read beginning of file
+          fs.read(fd, data, sampleSize, sampleSize, Math.floor(fileSize / 2), (err3) => {
+            fs.read(fd, data, sampleSize * 2, sampleSize, fileSize - sampleSize, (err4) => {
+              fs.close(fd, () => {
+                if (err2 || err3 || err4) { resolve(fallback()); return; }
                 // append the file size to the data
                 const buf = Buffer.concat([data, Buffer.from(fileSize.toString())]);
                 // make the magic happen!
-                const hash = hasher('md5').update(buf.toString('hex')).digest('hex');
-                resolve(hash);
+                resolve(hasher('md5').update(buf.toString('hex')).digest('hex'));
               });
             });
           });
         });
       });
     }
-
   });
 }
 
@@ -470,45 +476,68 @@ export function extractMetadataAsync(
   filePath: string,
   screenshotSettings: ScreenshotSettings,
 ): Promise<ImageElement> {
+
+  const runProbe = (onlyVideo: boolean): Promise<ffprobeJSON | null> => new Promise((resolve) => {
+    const cmd = '"' + ffprobePath + '" -v error -of json -show_streams -show_format ' +
+      (onlyVideo ? '-select_streams V ' : '') + '"' + path.normalize(filePath) + '"';
+    // big maxBuffer: files with many streams / chapters easily exceed the 1 MB default
+    exec(cmd, { maxBuffer: 64 * 1024 * 1024, windowsHide: true, timeout: 120000 }, (err, data) => {
+      if (err && !data) { resolve(null); return; }
+      try { resolve(JSON.parse(data)); } catch (e) { resolve(null); }
+    });
+  });
+
   return new Promise((resolve, reject) => {
-    const ffprobeCommand = '"' + ffprobePath + '" -of json -show_streams -show_format -select_streams V "' + path.normalize(filePath) + '"';
+    fs.stat(filePath, async (err2, fileStat) => {
+      if (err2) { reject(); return; }
 
-    exec(ffprobeCommand, (err, data, stderr) => {
-      if (err) {
-        reject();
-      } else {
-        const metadata: ffprobeJSON = JSON.parse(data);
-        const stream = getBestStream(metadata);
-        const fileDuration = getFileDuration(metadata);
-        const realFps = getFps(metadata);
-
-        const duration = Math.round(parseInt(fileDuration, 10)) || 0;
-        const origWidth = stream.width || 0; // ffprobe does not detect it on some MKV streams
-        const origHeight = stream.height || 0;
-
-        fs.stat(filePath, (err2, fileStat) => {
-          if (err2) {
-            reject();
-          }
-
-          const imageElement = NewImageElement();
-          imageElement.birthtime = Math.round(fileStat.birthtimeMs);
-          imageElement.duration  = duration;
-          imageElement.fileSize  = fileStat.size;
-          imageElement.height    = origHeight;
-          imageElement.mtime     = Math.round(fileStat.mtimeMs);
-          imageElement.screens   = computeNumberOfScreenshots(screenshotSettings, duration);
-          imageElement.width     = origWidth;
-          imageElement.fps       = realFps;
-
-          hashFileAsync(filePath, fileStat).then((hash) => {
-            imageElement.hash = hash;
-            resolve(imageElement);
-          });
-
-        });
-
+      // 1st try: all streams (needed for audio details). 2nd try: video streams only. Otherwise import with empty
+      // metadata so the file still shows up in the library and thumbnails are attempted anyway.
+      let metadata: ffprobeJSON | null = await runProbe(false);
+      if (!metadata || !metadata.streams || metadata.streams.length === 0) {
+        const vOnly = await runProbe(true);
+        if (vOnly) { metadata = vOnly; }
       }
+      if (!metadata) { metadata = { streams: [], format: {} } as any; }
+      const media = mediaFieldsFromProbe(metadata);
+      // keep only video streams (audio / subtitle streams would confuse width, fps and duration)
+      if (Array.isArray(metadata.streams)) {
+        metadata.streams = metadata.streams.filter((st: any) => !st.codec_type || st.codec_type === 'video');
+      }
+
+      let stream: ffprobeStream;
+      let fileDuration = '0';
+      let realFps = 0;
+      try {
+        stream = getBestStream(metadata);
+        fileDuration = getFileDuration(metadata);
+        realFps = getFps(metadata);
+      } catch (e) {
+        stream = {} as ffprobeStream;
+      }
+
+      const duration = Math.round(parseFloat(fileDuration)) || 0;
+      const origWidth = stream.width || 0; // ffprobe does not detect it on some MKV streams
+      const origHeight = stream.height || 0;
+
+      const imageElement = NewImageElement();
+      imageElement.birthtime = Math.round(fileStat.birthtimeMs);
+      imageElement.duration  = duration;
+      imageElement.fileSize  = fileStat.size;
+      imageElement.height    = origHeight;
+      imageElement.mtime     = Math.round(fileStat.mtimeMs);
+      imageElement.screens   = computeNumberOfScreenshots(screenshotSettings, duration);
+      imageElement.width     = origWidth;
+      imageElement.fps       = realFps;
+      imageElement.audioBitrate = media.audioBitrate;
+      imageElement.videoBitrate = media.videoBitrate;
+      imageElement.audioCodec   = media.audioCodec;
+      imageElement.videoCodec   = media.videoCodec;
+      imageElement.audioChannels = media.audioChannels;
+      imageElement.mediaInfoChecked = true;
+
+      imageElement.hash = await hashFileAsync(filePath, fileStat);
+      resolve(imageElement);
     });
   });
 }
@@ -630,35 +659,32 @@ export function setUpDirectoryWatchers(inputDirs: InputSources, currentImages: I
   console.log('---------------------------------');
 
   resetWatchers(currentImages);
+  resetOnlineStates();
+  startMaintenanceTimers();
 
-  Object.keys(inputDirs).forEach((key: string) => {
+  // 1) which folders are reachable (all at once: it is only a quick check, with a time limit)
+  const todo: { idx: number, path: string, watch: boolean }[] = [];
 
-    const pathToDir: string =    inputDirs[key].path;
+  Promise.all(Object.keys(inputDirs).map(async (key: string) => {
+    const idx = parseInt(key, 10);
+    const pathToDir: string = inputDirs[key].path;
     const shouldWatch: boolean = inputDirs[key].watch;
 
     console.log(key, 'watch =', shouldWatch, ':', pathToDir);
 
-    // check if directory connected
-    fs.access(pathToDir, fs.constants.W_OK, (err: any) => {
-
-      if (!err) {
-        GLOBALS.angularApp.sender.send('directory-now-connected', parseInt(key, 10), pathToDir);
-
-        if (shouldWatch || currentImages.length === 0) {
-
-          // Temp logging
-          if (currentImages.length === 0) {
-            console.log('FIRST SCAN');
-          } else {
-            console.log('PERSISTENT WATCHING !!!');
-          }
-
-          startFileSystemWatching(pathToDir, parseInt(key, 10), shouldWatch);
-        }
-
+    if ((await probeRoot(pathToDir, 10000)) === true) {
+      announceConnected(idx, pathToDir);
+      if (shouldWatch || currentImages.length === 0) {
+        console.log(currentImages.length === 0 ? 'FIRST SCAN' : 'PERSISTENT WATCHING !!!');
+        todo.push({ idx, path: pathToDir, watch: shouldWatch });
       }
-
-    });
-
+    }
+  })).then(() => {
+    todo.sort((a, b2) => a.idx - b2.idx);
+    if (GLOBALS.startupSequential) {
+      startFoldersOneByOne(todo, GLOBALS.startupGapSeconds);   // not all drives at the same moment
+    } else {
+      todo.forEach((t) => startFileSystemWatching(t.path, t.idx, t.watch));
+    }
   });
 }

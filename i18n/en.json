@@ -250,7 +250,12 @@
     "viewDetails": "view details",
     "yearSliderDescription": "Filter by Year",
     "yearSliderHint": "Year Filter",
-    "yearSliderMoreInfo": "Show the year slider filter"
+    "yearSliderMoreInfo": "Show the year slider filter",
+    "showTableDescription": "Table view (columns for bitrate, frame rate, audio, resolution ... + checkboxes)",
+    "showTableHint": "Table view",
+    "libraryManagerDescription": "Library manager: duplicates, compare, check new files, drives",
+    "libraryManagerMoreInfo": "Find and manage duplicates, compare two videos, check new files against the library, add whole drives and keep them in sync.",
+    "libraryManagerHint": "Library manager"
   },
   "RIGHTCLICK": {
     "cancelRename": "cancel rename",

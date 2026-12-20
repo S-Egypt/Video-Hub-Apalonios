@@ -54,6 +54,8 @@ export type SettingsButtonKey = 'autoFileTags'
  | 'showDetails2'
  | 'showDetailsTray'
  | 'showFiles'
+ | 'showTable'
+ | 'libraryManager'
  | 'showFilmstrip'
  | 'showFolders'
  | 'showFreq'
@@ -151,6 +153,7 @@ export const SettingsButtonsGroups: SettingsButtonKey[][] = [
     'duplicateLength',
     'duplicateSize',
     'duplicateHash',
+    'libraryManager',
     'showRecent', // Recently opened files
   ],
   [ // 4 - Gallery -------------------------------------- 2nd tab
@@ -160,6 +163,7 @@ export const SettingsButtonsGroups: SettingsButtonKey[][] = [
     'showDetails',
     'showDetails2',
     'showFiles',
+    'showTable',
     'showClips',
   ],
   [ // 5 - Explore videos
@@ -349,7 +353,7 @@ export const SettingsButtons: SettingsButtonsType = {
     moreInfo: 'BUTTONS.doubleClickMoreInfo',
     settingsHeading: 'SETTINGS.doubleClickMode',
     title: 'BUTTONS.doubleClickModeHint',
-    toggled: false
+    toggled: true
   },
   'dragVideoOutOfApp': {
     description: 'BUTTONS.dragVideoOutOfAppDescription',
@@ -681,6 +685,21 @@ export const SettingsButtons: SettingsButtonsType = {
     iconName: 'icon-show-details-tray',
     moreInfo: 'BUTTONS.showDetailsTrayMoreInfo',
     title: 'BUTTONS.showDetailsTray',
+    toggled: false
+  },
+  'showTable': {
+    description: 'BUTTONS.showTableDescription',
+    hidden: false,
+    iconName: 'icon-sort-order',
+    title: 'BUTTONS.showTableHint',
+    toggled: false
+  },
+  'libraryManager': {
+    description: 'BUTTONS.libraryManagerDescription',
+    hidden: false,
+    iconName: 'icon-show-similar',
+    moreInfo: 'BUTTONS.libraryManagerMoreInfo',
+    title: 'BUTTONS.libraryManagerHint',
     toggled: false
   },
   'showFiles': {

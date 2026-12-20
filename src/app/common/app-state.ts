@@ -35,6 +35,7 @@ export interface RowNumbers {
   showDetails: number;
   showDetails2: number;
   showClips: number;
+  showTable: number;
 }
 
 export const DefaultImagesPerRow: RowNumbers = {
@@ -45,6 +46,7 @@ export const DefaultImagesPerRow: RowNumbers = {
   showDetails: 4,
   showDetails2: 4,
   showClips: 4,
+  showTable: 1,
 };
 
 export const AppState: AppStateInterface = { // AppState is saved into `settings.json` so it persists
@@ -63,6 +65,7 @@ export const AppState: AppStateInterface = { // AppState is saved into `settings
   selectedOutputFolder: '',
   sortTagsByFrequency: false,
   videoPlayerArgs: '',
+  doubleClickMigrated: false,
 };
 
 export interface AppStateInterface {
@@ -81,4 +84,5 @@ export interface AppStateInterface {
   selectedOutputFolder: string;
   sortTagsByFrequency: boolean; // when `false` sort tags alphabetically
   videoPlayerArgs: string;
+  doubleClickMigrated?: boolean; // one-time switch of existing users to "double click opens a video"
 }

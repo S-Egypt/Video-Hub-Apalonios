@@ -1,0 +1,28 @@
+<div class="row" [class.sel]="video().selected" [class.dark]="darkMode()" [class.offline]="!connected()">
+  <div class="cell chk" (click)="$event.stopPropagation()">
+    <input type="checkbox" [checked]="!!video().selected" (click)="onCheck($event)">
+  </div>
+
+  @for (c of cols(); track c.key) {
+    <div class="cell" [class.flex]="c.width === 0" [style.width.px]="c.width || null"
+         [class.right]="c.align === 'right'" [class.center]="c.align === 'center'">
+      @switch (c.key) {
+        @case ('preview') { <img [src]="thumb()" loading="lazy" width="56" height="32"> }
+        @case ('name') { <span class="ellipsis" [title]="video().fileName">{{ video().fileName }}</span> }
+        @case ('folder') { <span class="ellipsis dim" [title]="folder()">{{ folder() }}</span> }
+        @case ('duration') { {{ duration() }} }
+        @case ('resolution') { {{ resolution() }} }
+        @case ('size') { {{ size() }} }
+        @case ('bitrate') { {{ bitrate() }} }
+        @case ('fps') { {{ video().fps || '–' }} }
+        @case ('audio') { <span class="ellipsis" [title]="audio()">{{ audio() }}</span> }
+        @case ('codec') { {{ video().videoCodec || '–' }} }
+        @case ('stars') { <span class="heart" [class.on]="video().stars === 5.5" (click)="onHeart($event)" title="Click to toggle favorite">{{ rating() || '♡' }}</span> }
+        @case ('tags') { <span class="ellipsis dim" [title]="tags()">{{ tags() }}</span> }
+        @case ('modified') { {{ modified() }} }
+        @case ('played') { {{ video().timesPlayed || 0 }} }
+        @case ('status') { @if (!connected()) { <span class="badge">offline</span> } }
+      }
+    </div>
+  }
+</div>

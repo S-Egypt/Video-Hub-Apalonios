@@ -1,0 +1,90 @@
+<!-- column header -->
+<div class="header" [class.dark]="darkMode()" [style.left.px]="sidebarHidden() ? 0 : 190">
+  <div class="cell chk">
+    <input type="checkbox" [checked]="bulk.selectedCount() > 0" (click)="bulk.toggleAll()"
+           title="Select all shown / clear selection">
+  </div>
+
+  @for (c of cols(); track c.key) {
+    <div class="cell h" [class.flex]="c.width === 0" [style.width.px]="c.width || null"
+         [class.right]="c.align === 'right'" [class.center]="c.align === 'center'"
+         [class.sortable]="!!c.sortAsc" [title]="c.tip || (c.sortAsc ? 'Click to sort' : '')" (click)="sort(c)">
+      {{ c.label }}@if (isSorted(c)) { <span class="arrow">{{ isDesc(c) ? ' ▼' : ' ▲' }}</span> }
+    </div>
+  }
+
+  <div class="col-btn">
+    <button (click)="columnMenu.set(!columnMenu())" title="Choose columns">Columns ▾</button>
+    @if (columnMenu()) {
+      <div class="menu" (mouseleave)="columnMenu.set(false)">
+        @for (c of allColumns; track c.key) {
+          <label><input type="checkbox" [checked]="columnShown(c.key)" (change)="toggleColumn(c.key)">
+            {{ c.label || (c.key === 'preview' ? 'Preview' : 'Offline badge') }}</label>
+        }
+      </div>
+    }
+  </div>
+</div>
+
+<!-- floating action bar for the selection -->
+@if (bulk.selectedCount() > 0 || bulk.message() || bulk.moveState()) {
+  <div class="bulk" [class.dark]="darkMode()">
+
+    @if (bulk.moveState(); as m) {
+      <div class="line">Moving files… {{ m.done }} / {{ m.total }} @if (m.failed) { ({{ m.failed }} failed) }</div>
+    }
+    @if (bulk.message()) {
+      <div class="line">{{ bulk.message() }} <a (click)="bulk.message.set('')">dismiss</a></div>
+    }
+
+    @if (bulk.selectedCount() > 0) {
+      <div class="buttons">
+        <b>{{ bulk.selectedCount() }} selected</b>
+
+        <button (click)="bulk.favorite(true)" title="Mark as favorite">♥ Favorite</button>
+        <button (click)="bulk.favorite(false)" title="Remove favorite">♡ Unfavorite</button>
+        <button (click)="toggle('rating')" [class.active]="panel() === 'rating'">★ Rating ▾</button>
+        <button (click)="toggle('tags')" [class.active]="panel() === 'tags'">🏷 Tags ▾</button>
+        <button (click)="bulk.moveSelected()" title="Move the files to another folder">📁 Move…</button>
+        <button (click)="bulk.open(appState())" title="Open in your video player">▶ Open</button>
+        @if (bulk.selectedCount() === 2) { <button (click)="compare()" title="Compare these two videos">⇄ Compare</button> }
+        <button class="danger" (click)="recycle()">
+          {{ confirmRecycle() ? 'Click again: Recycle ' + bulk.selectedCount() : '🗑 Recycle' }}
+        </button>
+        <button (click)="toggle('more')" [class.active]="panel() === 'more'">⋯ More ▾</button>
+        <button (click)="bulk.clear()" title="Clear selection">✕</button>
+      </div>
+
+      @if (panel() === 'rating') {
+        <div class="panel">
+          @for (r of ratings; track r.value) { <button (click)="setRating(r.value)">{{ r.label }}</button> }
+        </div>
+      }
+
+      @if (panel() === 'tags') {
+        <div class="panel tags">
+          <input [(ngModel)]="tagInput" placeholder="Add tag to all selected…" (keydown.enter)="addTag()">
+          <button (click)="addTag()" [disabled]="!tagInput.trim()">Add</button>
+          @if (bulk.tagsInSelection().length) {
+            <div class="chips">
+              <span class="hint">Remove from all selected:</span>
+              @for (t of bulk.tagsInSelection(); track t) {
+                <span class="chip" (click)="bulk.removeTag(t)" [title]="'Remove ' + t">{{ t }} ✕</span>
+              }
+            </div>
+          }
+        </div>
+      }
+
+      @if (panel() === 'more') {
+        <div class="panel">
+          <button (click)="bulk.selectAllVisible()">Select all shown</button>
+          <button (click)="bulk.invertSelection()">Invert selection</button>
+          <button (click)="bulk.copyPaths()">Copy file paths</button>
+          <button (click)="bulk.exportCsv()">Export CSV…</button>
+          <button (click)="showInFolder()">Show first in folder</button>
+        </div>
+      }
+    }
+  </div>
+}

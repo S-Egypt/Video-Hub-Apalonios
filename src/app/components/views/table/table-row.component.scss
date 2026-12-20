@@ -1,0 +1,19 @@
+:host { display: block; }
+.row { display: flex; align-items: center; height: 36px; box-sizing: border-box; padding: 0 8px; border-bottom: 1px solid rgba(128,128,128,.25); font-size: 12px; color: #222; cursor: default; }
+.row.dark { color: #ccc; border-bottom-color: rgba(255,255,255,.08); }
+.row:hover { background: rgba(114,154,255,.15); }
+.row.sel { background: rgba(114,154,255,.32); }
+.row.offline { opacity: .6; }
+.cell { flex: none; padding: 0 6px; overflow: hidden; white-space: nowrap; box-sizing: border-box; }
+.cell.flex { flex: 1 1 0; min-width: 120px; }
+.cell.chk { width: 30px; padding: 0; text-align: center; }
+.cell.right { text-align: right; }
+.cell.center { text-align: center; }
+.ellipsis { display: block; overflow: hidden; text-overflow: ellipsis; }
+.dim { opacity: .7; }
+img { display: block; object-fit: cover; background: #000; border-radius: 2px; }
+.heart { cursor: pointer; opacity: .55; }
+.heart.on { color: #e0475b; opacity: 1; }
+.heart:hover { opacity: 1; }
+.badge { background: #b8860b; color: #fff; border-radius: 8px; padding: 1px 6px; font-size: 10px; }
+input[type=checkbox] { cursor: pointer; }

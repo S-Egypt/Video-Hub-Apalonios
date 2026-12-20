@@ -207,6 +207,9 @@
     <button (click)="settingTabToShow = 4" [ngClass]="{ 'active-tab': settingTabToShow === 4 }">
       {{ 'SETTINGS.tabShortcuts'  | translate }}
     </button>
+    <button (click)="settingTabToShow = 5" [ngClass]="{ 'active-tab': settingTabToShow === 5 }">
+      Duplicates &amp; Index
+    </button>
   </div>
 
   <div
@@ -277,6 +280,17 @@
   @if (settingTabToShow == 4) {
     <div class="shortcut-menu">
       <app-shortcuts [macVersion]="macVersion" />
+    </div>
+  }
+    <!-- DUPLICATES & OFFLINE INDEX -->
+  @if (settingTabToShow == 5) {
+    <div class="shortcut-menu">
+      <h3>Library manager</h3>
+      <p>Duplicates (identical files, re-encodes, clips), compare two videos, check new files against your library,
+         whole drives with background monitoring, media info, and the video player setting.</p>
+      <button (click)="settingsModalOpen = false; libraryUi.show('duplicates')">Open the Library manager</button>
+      <button (click)="settingsModalOpen = false; libraryUi.show('maintenance')">Player &amp; opening videos</button>
+      <button (click)="settingsModalOpen = false; toggleButton('showTable')">Switch to table view</button>
     </div>
   }
   </div>
@@ -782,6 +796,7 @@
       #scroll
       id="scrollDiv"
       class="gallery-container"
+      [class.table-view]="appState.currentView === 'showTable'"
 
       [ngStyle]="{
           'height': 'calc(100vh - ' + (
@@ -1030,6 +1045,28 @@
       }
     }
 
+      <!-- ==================================== TABLE ==================================== -->
+
+    @if (appState.currentView === 'showTable') {
+      @for (item of scroll.viewPortItems; track item.uuid) {
+        <app-table-row
+          (click)="      (item.cleanName === '*FOLDER*') ? handleFolderIconClicked(item.partialPath) : handleClick({ mouseEvent: $event }, item)"
+          (dblclick)="   (item.cleanName === '*FOLDER*') ? handleFolderIconClicked(item.partialPath) : handleClick({ mouseEvent: $event }, item, true)"
+          (contextmenu)="(item.cleanName === '*FOLDER*') ? doNothing()                               : rightMouseClicked($event, item)"
+
+          [video]="item"
+          [columns]="tableColumns"
+          [darkMode]="settingsButtons['darkMode'].toggled"
+          [connected]="!!sourceFolderService.sourceFolderConnected[item.inputSource]"
+          [folderPath]="appState.selectedOutputFolder"
+          [hubName]="appState.hubName"
+
+          (toggleSelect)="bulk.toggle(item, $event, pipeSideEffectService.galleryShowing)"
+          (heartClick)="imageElementService.toggleHeart(item.index)"
+        />
+      }
+    }
+
       <!-- ==================================== FILES / TEXT ==================================== -->
 
     @if (appState.currentView === 'showFiles') {
@@ -1145,6 +1182,19 @@
       <div class="bottom-of-scroller-spacer"></div>
 
     </virtual-scroller>
+
+    @if (appState.currentView === 'showTable') {
+      <app-table-toolbar
+        [columns]="tableColumns"
+        [sortType]="sortType"
+        [darkMode]="settingsButtons['darkMode'].toggled"
+        [sidebarHidden]="settingsButtons['hideSidebar'].toggled"
+        [appState]="appState"
+        (sortChange)="onTableSort($event)"
+        (columnsChange)="onTableColumns($event)"
+      />
+    }
+
 
   @if (numberOfVideosFound === 0) {
     <div
@@ -1377,6 +1427,16 @@
 
 </div>
 }   <!-- end of bottom tray section (just below all the tabs) -->
+
+<!-- LIBRARY MANAGER (full screen) -->
+@if (libraryUi.open()) {
+  <app-library-manager
+    [appState]="appState"
+    [settingsButtons]="settingsButtons"
+    [darkMode]="settingsButtons['darkMode'].toggled"
+    (closeManager)="libraryUi.close()"
+  />
+}
 
 <!-- WIZARD -->
 @if (wizard.showWizard) {

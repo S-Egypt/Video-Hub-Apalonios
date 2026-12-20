@@ -1,0 +1,64 @@
+<div class="fld">
+
+  <section>
+    <h2>Folders &amp; extraction</h2>
+    <p class="hint">
+      Every source folder has its own choices: which data is created for its videos (thumbnail, storyboard, preview clip,
+      duplicate fingerprint) and with which settings. Skipped data can be created later, one folder at a time, and changed
+      settings can be applied to new files only or also to what is already extracted.
+    </p>
+    <div class="row">
+      <button class="dbtn primary" (click)="addFolder()">Add folder…</button>
+      <button class="dbtn" (click)="fe.scanAll()">Check what is extracted</button>
+    </div>
+
+    @if (dup.thumbRunning()) {
+      <div class="bar"><div class="fill" [style.width.%]="thumbPercent()"></div></div>
+      <div class="hint">Extracting: {{ dup.thumbProgress().done }} / {{ dup.thumbProgress().total }}
+        · created {{ dup.thumbProgress().created }}
+        @if (dup.thumbProgress().failed) { · {{ dup.thumbProgress().failed }} failed }
+        @if (dup.thumbProgress().offline) { · {{ dup.thumbProgress().offline }} offline }
+        <br><span class="path">{{ dup.thumbProgress().current }}</span></div>
+      <button class="dbtn" (click)="dup.cancelThumbs()">Stop</button>
+    }
+    @if (dup.fpRunning()) {
+      <div class="bar"><div class="fill" [style.width.%]="fpPercent()"></div></div>
+      <div class="hint">Indexing fingerprints: {{ dup.fpProgress().done }} / {{ dup.fpProgress().total }}</div>
+      <button class="dbtn" (click)="dup.cancelIndexing()">Stop</button>
+    }
+    @if (dup.thumbFinished() && !dup.thumbRunning()) {
+      <div class="hint ok">Finished: {{ dup.thumbProgress().created }} videos completed
+        @if (dup.thumbFailures().length) { <span class="err"> · {{ dup.thumbFailures().length }} could not be read (see Maintenance tab)</span> }
+      </div>
+    }
+  </section>
+
+  @for (r of rows(); track r.idx) {
+    <section class="folder">
+      <div class="top">
+        <div class="path"><b>{{ r.path }}</b></div>
+        <span class="badge" [class.on]="r.online" [class.off]="!r.online">{{ r.online ? 'connected' : 'offline' }}</span>
+        @if (r.custom) { <span class="badge own" title="This folder has its own settings">own settings</span> }
+        <span class="meta">{{ r.videos }} videos · {{ size(r.bytes) }}</span>
+      </div>
+
+      <div class="chips">
+        @for (c of r.chips; track c.key) {
+          <span class="chip {{ chipClass(c) }}" [title]="c.on ? 'Created for new files of this folder' : 'Skipped for new files of this folder'">{{ chipText(c) }}</span>
+        }
+        @if (r.scanning) { <span class="hint">checking…</span> }
+      </div>
+
+      @if (r.filterText) { <div class="hint">Filters: <b>{{ r.filterText }}</b></div> }
+      @if (r.samplingText) { <div class="hint">Fingerprint sampling of its own: <b>{{ r.samplingText }}</b></div> }
+
+      <div class="row">
+        <button class="dbtn small" (click)="fe.openEdit(r.idx)">Settings…</button>
+        <button class="dbtn small" [disabled]="!r.online || jobBusy()" (click)="fe.openExtract(r.idx)"
+                title="Create missing data (or re-create existing data) for this folder only">Extract / re-extract…</button>
+        <button class="dbtn small" (click)="fe.scan(r.idx)">Check</button>
+        @if (!r.online) { <span class="hint">Connect the drive to extract data.</span> }
+      </div>
+    </section>
+  }
+</div>

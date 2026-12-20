@@ -30,11 +30,23 @@ export const GLOBALS: VhaGlobals = {
     n: 10,
   },
   additionalExtensions: [],
+  driveExcludes: [
+    '$RECYCLE.BIN', 'System Volume Information', 'Windows', 'Program Files', 'Program Files (x86)', 'ProgramData',
+    'Recovery', '$Windows.~BT', '$Windows.~WS', 'MSOCache', 'AppData', 'node_modules', '.git', '.Trash', '.Trashes',
+    '.Spotlight-V100', '.fseventsd', 'lost+found',
+  ],
+  resyncMinutes: 30,
+  startupSequential: true,     // scan one source folder at a time when the hub opens
+  startupGapSeconds: 3,
 };
 
 export interface VhaGlobals {
   additionalExtensions: string[];
   angularApp: any;
+  driveExcludes: string[];   // folder names skipped on whole-drive sources
+  resyncMinutes: number;     // background re-scan interval of monitored drives (0 = off)
+  startupSequential: boolean;
+  startupGapSeconds: number;
   currentlyOpenVhaFile: string;
   debug: boolean;
   demo: boolean;

@@ -1,0 +1,447 @@
+<div class="dup">
+
+@if (mode() === 'maintenance') {
+  <!-- ===================== OFFLINE LIBRARY ===================== -->
+  <section>
+    <h2>Offline library</h2>
+    <p class="hint">
+      Everything below stays browsable when a drive is unplugged: names, folders, sizes, durations, resolution,
+      thumbnails, filmstrips, tags and notes are stored in the hub. Use <b>Hide offline</b> in the ribbon to filter them.
+    </p>
+    <table class="folders">
+      <tr><th>Source folder</th><th>Status</th><th>Videos</th><th>Size</th></tr>
+      @for (f of folders(); track f.key) {
+        <tr>
+          <td class="path">{{ f.path }}</td>
+          <td><span class="badge" [class.on]="f.online" [class.off]="!f.online">{{ f.online ? 'connected' : 'offline' }}</span></td>
+          <td>{{ f.videos }}</td>
+          <td>{{ mb(f.bytes) }}</td>
+        </tr>
+      }
+    </table>
+    <button class="dbtn" (click)="dup.exportCatalog()">Export catalog as CSV…</button>
+    @if (dup.catalogMessage()) {
+      <span class="hint"> {{ dup.catalogMessage() === 'error' ? 'Export failed' : 'Saved: ' + dup.catalogMessage() }}</span>
+    }
+  </section>
+
+  <!-- ===================== THUMBNAILS & STORYBOARDS ===================== -->
+  <section>
+    <h2>Thumbnails &amp; storyboards</h2>
+    <p class="hint">
+      Finds videos that have no thumbnail, storyboard (filmstrip) or preview clip and creates them (only what each folder wants – see the Folders tab). Uses extra fallbacks for
+      files that normally fail (wrong duration, no audio track, very short, slow drives). Drives must be connected.
+      Afterwards re-open the hub (or switch view) to see new pictures.
+    </p>
+
+    @if (dup.thumbScan(); as t) {
+      <div class="hint">
+        {{ t.total }} videos ·
+        <b [class.err]="t.missingThumb">{{ t.missingThumb }}</b> without thumbnail ·
+        <b [class.err]="t.missingFilmstrip">{{ t.missingFilmstrip }}</b> without storyboard
+        @if (t.missingClip) { · {{ t.missingClip }} without preview clip }
+        @if (t.needWorkOffline) { <br>{{ t.needWorkOffline }} of the incomplete videos are on offline drives – connect the drive to fix them. }
+        @if (!t.needWork) { <br>✔ Everything is complete. }
+      </div>
+    }
+
+    @if (dup.thumbRunning()) {
+      <div class="bar"><div class="fill" [style.width.%]="thumbDone()"></div></div>
+      <div class="hint">
+        {{ dup.thumbProgress().done }} / {{ dup.thumbProgress().total }} · created {{ dup.thumbProgress().created }}
+        @if (dup.thumbProgress().offline) { · {{ dup.thumbProgress().offline }} offline }
+        @if (dup.thumbProgress().failed) { · {{ dup.thumbProgress().failed }} failed }
+        <br><span class="path">{{ dup.thumbProgress().current }}</span>
+      </div>
+      <button class="dbtn" (click)="dup.cancelThumbs()">Stop</button>
+    } @else {
+      <button class="dbtn" (click)="dup.scanThumbs()" [disabled]="dup.thumbScanning()">{{ dup.thumbScanning() ? 'Scanning…' : 'Scan for missing' }}</button>
+      <button class="dbtn primary" (click)="dup.repairThumbs()">Create missing thumbnails &amp; storyboards</button>
+    }
+
+    @if (dup.thumbFinished()) {
+      <div class="hint">
+        Finished: {{ dup.thumbProgress().created }} completed
+        @if (dup.thumbFailures().length) { · {{ dup.thumbFailures().length }} could not be read }
+        @if (dup.thumbProgress().offline) { · {{ dup.thumbProgress().offline }} skipped (drive offline) }
+      </div>
+    }
+    @if (dup.thumbFailures().length) {
+      <details>
+        <summary>Files that could not be read ({{ dup.thumbFailures().length }})</summary>
+        <ul class="matches">
+          @for (f of dup.thumbFailures().slice(0, 100); track f.idx) {
+            <li><b>{{ f.fileName }}</b> – {{ f.reason }}</li>
+          }
+        </ul>
+        <div class="hint">These files are most likely damaged, incomplete downloads or use a codec the bundled ffmpeg cannot decode.</div>
+      </details>
+    }
+  </section>
+
+  <!-- ===================== FINGERPRINTS ===================== -->
+  <section>
+    <h2>Index video content (fingerprints)</h2>
+    <p class="hint">
+      Samples a tiny frame every few seconds and stores ~8 bytes per sample next to the thumbnails.
+      Needed once per video (drive must be connected); afterwards duplicates can be found even when drives are offline.
+      Uses the bundled ffmpeg only, low CPU priority, a few MB of RAM.
+    </p>
+
+    <div class="row">
+      <label>Sample
+        <select [ngModel]="dup.options().interval" (ngModelChange)="dup.setOption('interval', +$event)" [disabled]="dup.fpRunning()">
+          @for (i of samplingIntervals; track i.seconds) { <option [ngValue]="i.seconds">{{ i.label }}</option> }
+        </select>
+      </label>
+      <label>Max samples for long videos (0 = no limit)
+        <input type="number" min="0" max="500" style="width: 90px" [ngModel]="dup.options().longSamples" (ngModelChange)="dup.setOption('longSamples', +$event || 0)" [disabled]="dup.fpRunning()">
+      </label>
+      <label>…videos longer than (minutes)
+        <input type="number" min="1" style="width: 90px" [ngModel]="dup.options().longMinutes" (ngModelChange)="dup.setOption('longMinutes', +$event || 40)" [disabled]="dup.fpRunning()">
+      </label>
+      <label>Parallel jobs
+        <select [ngModel]="dup.options().workers" (ngModelChange)="dup.setOption('workers', +$event)" [disabled]="dup.fpRunning() || dup.thumbRunning()">
+          <option [ngValue]="1">1 (lowest RAM / CPU)</option>
+          <option [ngValue]="2">2</option>
+          <option [ngValue]="4">4 (fastest)</option>
+        </select>
+      </label>
+      <label class="check">
+        <input type="checkbox" [ngModel]="dup.options().autoIndex" (ngModelChange)="dup.setOption('autoIndex', $event)">
+        Index new videos automatically after each scan (folders with their own choices follow their own “fingerprint” setting)
+      </label>
+    </div>
+
+    <div class="hint">{{ longExample() }} Long videos sampled this way are compared with other videos sampled the same way, so the
+      same video is found again (a clip inside a long video needs the finer sampling).</div>
+
+    <div class="bar"><div class="fill" [style.width.%]="fpPercent()"></div></div>
+    <div class="hint">{{ dup.fpIndexedCount() }} of {{ totalVideos() }} videos fingerprinted ({{ fpPercent() }}%)</div>
+
+    @if (dup.fpRunning()) {
+      <div class="hint">
+        Working: {{ dup.fpProgress().done }} / {{ dup.fpProgress().total }}
+        @if (dup.fpProgress().skippedOffline) { · {{ dup.fpProgress().skippedOffline }} on offline drives (skipped) }
+        @if (dup.fpProgress().failed) { · {{ dup.fpProgress().failed }} failed }
+        <br><span class="path">{{ dup.fpProgress().current }}</span>
+      </div>
+      <button class="dbtn" (click)="dup.cancelIndexing()">Stop</button>
+    } @else {
+      <button class="dbtn primary" (click)="dup.startIndexing()">Index videos</button>
+    }
+  </section>
+
+  <!-- ===================== MEDIA INFO ===================== -->
+  <section>
+    <h2>Media info (audio bitrate, codecs)</h2>
+    <p class="hint">
+      The table view shows audio codec / bitrate and video codec. New videos get these details automatically; use this to read them
+      for videos that are already in the hub (drive must be connected). {{ mediaInfoDone() }} of {{ totalVideos() }} videos have them.
+    </p>
+    @if (dup.mediaRunning()) {
+      <div class="bar"><div class="fill" [style.width.%]="dup.mediaProgress().total ? dup.mediaProgress().done / dup.mediaProgress().total * 100 : 3"></div></div>
+      <div class="hint">{{ dup.mediaProgress().done }} / {{ dup.mediaProgress().total }}
+        @if (dup.mediaProgress().offline) { · {{ dup.mediaProgress().offline }} offline }
+        @if (dup.mediaProgress().failed) { · {{ dup.mediaProgress().failed }} unreadable }</div>
+      <button class="dbtn" (click)="dup.cancelMediaInfo()">Stop</button>
+    } @else {
+      <button class="dbtn primary" (click)="dup.startMediaInfo(false)">Read missing media info</button>
+      <button class="dbtn" (click)="dup.startMediaInfo(true)">Re-read all</button>
+    }
+  </section>
+
+  <!-- ===================== PLAYER ===================== -->
+  <section>
+    <h2>Opening videos</h2>
+    <div class="row">
+      <label class="check">
+        <input type="checkbox" [checked]="doubleClickOn()" (change)="toggleDoubleClick()">
+        Double-click opens a video (a single click only selects it)
+      </label>
+      <label class="check">
+        <input type="checkbox" [checked]="timestampOn()" (change)="toggleTimestamp()">
+        Start at the position shown on the thumbnail (VLC / MPC / mpv)
+      </label>
+    </div>
+    @if (appState(); as a) {
+      <div class="row">
+        <div>
+          <div class="hint">Video player</div>
+          <div class="path">{{ a.preferredVideoPlayer ? a.preferredVideoPlayer : 'System default player' }}</div>
+        </div>
+        <button class="dbtn" (click)="choosePlayer()">Choose a different player…</button>
+        <button class="dbtn" (click)="clearPlayer()" [disabled]="!a.preferredVideoPlayer">Use system default</button>
+      </div>
+      <label>Extra command-line arguments for the player
+        <input type="text" [(ngModel)]="a.videoPlayerArgs" placeholder='e.g. --fullscreen' style="min-width: 320px">
+      </label>
+      <div class="hint">Used for every video you open, also when opening several videos at once from the table view.</div>
+    }
+  </section>
+
+}
+
+@if (mode() === 'check') {
+  <!-- ===================== CHECK NEW FILES ===================== -->
+  <section>
+    <h2>Check new files against the library</h2>
+    <p class="hint">
+      Before you copy or import new videos: pick them (or drop them here) and see whether you already own them –
+      the same file, a re-encoded / lower-resolution copy, a clip of a longer video, or a longer video containing one you have.
+      Nothing is imported. Needs the library to be indexed (Maintenance tab); the library drives don't have to be connected.
+    </p>
+
+    <div class="drop" [class.over]="dragging()"
+         (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)">
+      <div>Drop video files or folders here</div>
+      <div class="row center">
+        <button class="dbtn" (click)="dup.pickForCheck('files')" [disabled]="dup.checkRunning()">Choose files…</button>
+        <button class="dbtn" (click)="dup.pickForCheck('folder')" [disabled]="dup.checkRunning()">Choose folder…</button>
+      </div>
+    </div>
+
+    @if (dup.checkPaths().length) {
+      <div class="hint"><b>{{ dup.checkPaths().length }}</b> files ready:
+        <span class="path">{{ shortPath(dup.checkPaths()[0]) }}@if (dup.checkPaths().length > 1) { and {{ dup.checkPaths().length - 1 }} more }</span>
+      </div>
+    }
+
+    <div class="row">
+      @if (dup.checkRunning()) {
+        <button class="dbtn" (click)="dup.cancelCheck()">Cancel</button>
+      } @else {
+        <button class="dbtn primary" (click)="dup.startCheck()" [disabled]="!dup.checkPaths().length">Check {{ dup.checkPaths().length || '' }} file{{ dup.checkPaths().length === 1 ? '' : 's' }}</button>
+        <button class="dbtn" (click)="dup.clearCheck()" [disabled]="!dup.checkPaths().length && !dup.checkResults().length">Clear</button>
+      }
+      <label>Sensitivity
+        <select [ngModel]="dup.options().sensitivity" (ngModelChange)="dup.setOption('sensitivity', $event)" [disabled]="dup.checkRunning()">
+          <option value="strict">Strict</option><option value="normal">Normal</option><option value="loose">Loose</option>
+        </select>
+      </label>
+    </div>
+
+    @if (dup.checkRunning()) {
+      <div class="bar"><div class="fill" [style.width.%]="checkPercent()"></div></div>
+      <div class="hint">{{ dup.checkProgress().done }} / {{ dup.checkProgress().total }} · {{ checkStage() }}<br>
+        <span class="path">{{ dup.checkProgress().current }}</span></div>
+    }
+    @if (dup.checkError()) { <div class="hint err">{{ dup.checkError() }}</div> }
+
+    @if (dup.checkResults().length) {
+      <div class="hint">
+        <b class="err">{{ checkCounts().duplicate }} duplicate</b> ·
+        {{ checkCounts().possible }} possible overlap ·
+        <b class="ok">{{ checkCounts().unique }} new</b>
+        @if (checkCounts().error) { · {{ checkCounts().error }} unreadable }
+        <label class="check inline"><input type="checkbox" [ngModel]="onlyDuplicates()" (ngModelChange)="onlyDuplicates.set($event)"> hide files that are new</label>
+      </div>
+      @if (dup.checkInfo(); as ci) {
+        @if (ci.indexed < ci.libraryTotal) {
+          <div class="hint err">Only {{ ci.indexed }} of {{ ci.libraryTotal }} library videos are indexed – the rest could only be compared by exact file content. Index the library in the Maintenance tab for full coverage.</div>
+        }
+      }
+
+      @for (r of checkResultsShown(); track r.path) {
+        <div class="group" [class.dupe]="r.status === 'duplicate'" [class.fresh]="r.status === 'unique'">
+          <div class="ghead">
+            <span class="kind st-{{ r.status }}">{{ statusLabel(r) }}</span>
+            <b>{{ r.fileName }}</b>
+            <span class="meta">{{ time(r.duration) }} · {{ r.width }}×{{ r.height }} · {{ mb(r.size) }}</span>
+            <button class="dbtn small" (click)="openFile(r.path)">Open</button>
+            <button class="dbtn small" (click)="revealFile(r.path)">Show</button>
+          </div>
+          <div class="path">{{ r.path }}</div>
+          @if (r.note) { <div class="hint">{{ r.note }}</div> }
+
+          @for (m of r.matches; track $index) {
+            @if (dup.element(m.idx); as e) {
+              <div class="member">
+                <span class="badge rel">{{ relationBadge(m) }}</span>
+                <img [src]="thumb(e)" loading="lazy" width="120" height="68">
+                <div class="info">
+                  <div class="name">{{ e.fileName }} @if (!dup.isOnline(e)) { <span class="badge off">offline</span> }</div>
+                  <div class="path">{{ fullPath(e) }}</div>
+                  <div class="meta">{{ time(e.duration) }} · {{ e.width }}×{{ e.height }} · {{ mb(e.fileSize) }}</div>
+                  <div class="rel-text">{{ relationText(m, r) }}</div>
+                </div>
+                <div class="acts">
+                  <button class="dbtn small" [disabled]="!dup.isOnline(e)" (click)="open(e)">Open</button>
+                  <button class="dbtn small" [disabled]="!dup.isOnline(e)" (click)="reveal(e)">Show</button>
+                  <button class="dbtn small" [disabled]="!dup.isOnline(e)" (click)="compareCheck(r, m)" title="Compare the new file with this library video">Compare</button>
+                </div>
+              </div>
+            }
+          }
+        </div>
+      }
+    }
+  </section>
+
+}
+
+@if (mode() === 'duplicates') {
+  <!-- ===================== FIND ===================== -->
+  <section>
+    <h2>Find duplicates inside the library</h2>
+    <p class="hint">
+      Works on the stored fingerprints, so it also covers videos on drives that are currently unplugged.
+      Videos must be indexed first (Maintenance tab). {{ dup.fpIndexedCount() }} of {{ totalVideos() }} are indexed.
+    </p>
+    <div class="row">
+      <label class="check"><input type="checkbox" [ngModel]="dup.options().exact" (ngModelChange)="dup.setOption('exact', $event)"> Identical files</label>
+      <label class="check"><input type="checkbox" [ngModel]="dup.options().copies" (ngModelChange)="dup.setOption('copies', $event)"> Same video, different copy (re-encoded, lower resolution, other format)</label>
+      <label class="check"><input type="checkbox" [ngModel]="dup.options().sections" (ngModelChange)="dup.setOption('sections', $event)"> Clips / shared sections (a part of a longer video)</label>
+    </div>
+    <div class="row">
+      <label>Sensitivity
+        <select [ngModel]="dup.options().sensitivity" (ngModelChange)="dup.setOption('sensitivity', $event)">
+          <option value="strict">Strict (fewest false matches)</option>
+          <option value="normal">Normal</option>
+          <option value="loose">Loose (finds more, slower)</option>
+        </select>
+      </label>
+      <label>Shortest shared section: {{ dup.options().minSectionSeconds }} s
+        <input type="range" min="10" max="300" step="5" [ngModel]="dup.options().minSectionSeconds" (ngModelChange)="dup.setOption('minSectionSeconds', +$event)">
+      </label>
+      <span class="presets">Presets:
+        <button class="dbtn small" (click)="dup.setOption('exact', true); dup.setOption('copies', false); dup.setOption('sections', false)">Identical only</button>
+        <button class="dbtn small" (click)="dup.setOption('exact', true); dup.setOption('copies', true); dup.setOption('sections', false)">+ re-encodes</button>
+        <button class="dbtn small" (click)="dup.setOption('exact', true); dup.setOption('copies', true); dup.setOption('sections', true)">Everything</button>
+      </span>
+    </div>
+    <p class="hint">Tip: clips cut from the middle of a video are found most reliably with <b>2 s</b> sampling. For one suspicious file use <b>Deep check</b> in the results, or “Check new files” – those sample at several time offsets.</p>
+
+    @if (dup.dupRunning()) {
+      <div class="bar"><div class="fill" [style.width.%]="dup.dupProgress().total ? dup.dupProgress().done / dup.dupProgress().total * 100 : 5"></div></div>
+      <div class="hint">{{ stageLabel() }}… {{ dup.dupProgress().done }} / {{ dup.dupProgress().total }}</div>
+      <button class="dbtn" (click)="dup.cancelSearch()">Cancel</button>
+    } @else {
+      <button class="dbtn primary" (click)="dup.startSearch(); page.set(0); clearSelection()">Find duplicates</button>
+    }
+    @if (dup.error()) { <div class="hint err">{{ dup.error() }}</div> }
+  </section>
+
+  <!-- ===================== RESULTS ===================== -->
+  @if (dup.summary(); as s) {
+    <section>
+      <h2>Results</h2>
+      <div class="hint">
+        <b>{{ visibleGroups().length }}</b> groups from {{ s.videosConsidered }} fingerprinted videos in {{ s.seconds | number:'1.0-1' }} s.
+        @if (s.videosWithoutFingerprint) { {{ s.videosWithoutFingerprint }} videos have no fingerprint yet – index them in the Maintenance tab. }
+        <br>Space you could free with the current keep rule: <b class="ok">{{ mb(totalReclaimable()) }}</b>
+      </div>
+
+      <div class="panelbox">
+        <div class="row">
+          <label>Show
+            <select [ngModel]="kindFilter()" (ngModelChange)="setFilter($event)">
+              <option value="all">All</option><option value="exact">Identical files</option>
+              <option value="copy">Same video, different copy</option><option value="section">Clips / shared sections</option>
+            </select>
+          </label>
+          <label>Sort groups by
+            <select [ngModel]="sortBy()" (ngModelChange)="sortBy.set($event); page.set(0)">
+              <option value="space">Space to free</option><option value="members">Number of videos</option>
+              <option value="similarity">Similarity</option><option value="duration">Longest video</option>
+            </select>
+          </label>
+          <label>Min. similarity: {{ minSimilarity() }}%
+            <input type="range" min="0" max="100" step="5" [ngModel]="minSimilarity()" (ngModelChange)="minSimilarity.set(+$event); page.set(0)">
+          </label>
+          <label>Min. file size (MB)
+            <input type="number" min="0" style="width: 80px" [ngModel]="minSizeMb()" (ngModelChange)="minSizeMb.set(+$event || 0); page.set(0)">
+          </label>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" [ngModel]="crossFolderOnly()" (ngModelChange)="crossFolderOnly.set($event); page.set(0)"> Only groups spread over different folders</label>
+          <label class="check"><input type="checkbox" [ngModel]="onlineOnly()" (ngModelChange)="onlineOnly.set($event); page.set(0)"> Only groups with 2+ videos on connected drives</label>
+          <label class="check"><input type="checkbox" [ngModel]="showIgnored()" (ngModelChange)="showIgnored.set($event); page.set(0)"> Show ignored groups ({{ ignored().size }})</label>
+          @if (ignored().size) { <button class="dbtn small" (click)="clearIgnored()">Forget ignored</button> }
+        </div>
+      </div>
+
+      <div class="panelbox">
+        <div class="row">
+          <label>Keep
+            <select [ngModel]="keepRule()" (ngModelChange)="keepRule.set($event)">
+              <option value="quality">best quality (resolution, then length, then bitrate)</option>
+              <option value="largest">largest file</option><option value="smallest">smallest file</option>
+              <option value="longest">longest video</option>
+              <option value="newest">newest file</option><option value="oldest">oldest file</option>
+              <option value="folder">the one inside a preferred folder…</option>
+            </select>
+          </label>
+          @if (keepRule() === 'folder') {
+            <label>Preferred folder (path starts with)
+              <input type="text" style="min-width: 260px" [ngModel]="preferFolder()" (ngModelChange)="preferFolder.set($event)" placeholder="D:\Movies">
+            </label>
+          }
+          <label class="check"><input type="checkbox" [ngModel]="includeClips()" (ngModelChange)="includeClips.set($event)"> also select the clip in “clip / shared section” groups</label>
+          <button class="dbtn" (click)="autoSelectAll()">Select everything except the kept video</button>
+        </div>
+        <div class="row">
+          <b>{{ selected().size }} selected ({{ mb(selectedBytes()) }})</b>
+          <button class="dbtn" (click)="clearSelection()" [disabled]="!selected().size">Clear</button>
+          <button class="dbtn" (click)="moveSelected()" [disabled]="!selected().size">Move to folder…</button>
+          <button class="dbtn" (click)="tagSelected()" [disabled]="!selected().size">Tag “duplicate”</button>
+          <button class="dbtn" (click)="exportSelected()" [disabled]="!selected().size">Export CSV…</button>
+          <button class="dbtn danger" (click)="recycleSelected()" [disabled]="!recyclable().length">
+            {{ confirmingRecycle() ? 'Click again to confirm – move ' + recyclable().length + ' to Recycle Bin' : 'Move to Recycle Bin (' + recyclable().length + ')' }}
+          </button>
+        </div>
+        <div class="hint">Files on offline drives can't be moved or removed until the drive is connected. {{ bulk.message() }}</div>
+      </div>
+
+      @for (g of pageGroups(); track g.id) {
+        <div class="group" [class.ignored]="isIgnored(g)">
+          <div class="ghead">
+            <span class="kind k-{{ g.kind }}">{{ kindLabel(g.kind) }}</span>
+            <span>{{ dup.liveMembers(g).length }} videos · {{ groupSimilarity(g) }}% similar</span>
+            @if (groupReclaimable(g)) { <span class="ok">frees {{ mb(groupReclaimable(g)) }}</span> }
+            <span class="spacer"></span>
+            <button class="dbtn small" (click)="compareGroup(g)">⇄ Compare</button>
+            <button class="dbtn small" (click)="selectAllButBest(g)">Select all but kept</button>
+            <button class="dbtn small" (click)="ignoreGroup(g)" [disabled]="isIgnored(g)">Not a duplicate</button>
+          </div>
+
+          @for (i of dup.liveMembers(g); track i) {
+            @if (dup.element(i); as e) {
+              <div class="member" [class.sel]="selected().has(i)">
+                <input type="checkbox" [checked]="selected().has(i)" (change)="toggle(i)">
+                <img [src]="thumb(e)" loading="lazy" width="120" height="68">
+                <div class="info">
+                  <div class="name">{{ e.fileName }} @if (i === keeperOf(g)) { <span class="badge on">keep</span> } @if (!dup.isOnline(e)) { <span class="badge off">offline</span> }</div>
+                  <div class="path">{{ fullPath(e) }}</div>
+                  <div class="meta">{{ time(e.duration) }} · {{ e.width }}×{{ e.height }} · {{ mb(e.fileSize) }} · {{ bitrate(e) }}@if (e.fps) { · {{ e.fps }} fps }@if (e.videoCodec) { · {{ e.videoCodec }} }</div>
+                </div>
+                <div class="acts">
+                  <button class="dbtn small" [disabled]="!dup.isOnline(e)" (click)="open(e)">Open</button>
+                  <button class="dbtn small" [disabled]="!dup.isOnline(e)" (click)="reveal(e)">Show</button>
+                  @if (i !== keeperOf(g)) { <button class="dbtn small" (click)="compareGroup(g, i)" title="Compare with the kept video">⇄</button> }
+                  <button class="dbtn small" [disabled]="!dup.isOnline(e) || dup.checkRunning()" (click)="deepCheck(e)" title="Re-check this file against the whole library with time-shifted sampling">Deep check</button>
+                </div>
+              </div>
+            }
+          }
+
+          @if (g.matches.length) {
+            <ul class="matches">
+              @for (m of g.matches; track $index) { <li>{{ matchText(m) }}</li> }
+            </ul>
+          }
+        </div>
+      }
+
+      @if (pageCount() > 1) {
+        <div class="row">
+          <button class="dbtn" (click)="prevPage()" [disabled]="page() === 0">‹ Prev</button>
+          <span>Page {{ page() + 1 }} / {{ pageCount() }}</span>
+          <button class="dbtn" (click)="nextPage()" [disabled]="page() + 1 >= pageCount()">Next ›</button>
+        </div>
+      }
+    </section>
+  }
+}
+
+</div>

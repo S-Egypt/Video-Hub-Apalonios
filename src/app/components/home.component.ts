@@ -1,5 +1,11 @@
+import { DuplicatesService } from '../services/duplicates.service';
+import { BulkActionsService } from '../services/bulk-actions.service';
+import { LibraryUiService } from '../services/library-ui.service';
+import { DrivesService } from '../services/drives.service';
+import { ActivityService } from '../services/activity.service';
+import { loadTableColumns, saveTableColumns } from './views/table/table-columns';
 import type { AfterViewInit, ElementRef, OnInit } from '@angular/core';
-import { ChangeDetectorRef, NgZone, signal, viewChild } from '@angular/core';
+import { ChangeDetectorRef, NgZone, effect, signal, viewChild } from '@angular/core';
 import { Component, HostListener } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 
@@ -315,6 +321,7 @@ export class HomeComponent implements OnInit, AfterViewInit {
   timeExtractionRemaining: number; // time remaining calculator
 
   deletePipeTrigger = signal(false); // to force deletePipe to update
+  tableColumns: string[] = loadTableColumns();
 
   playlistViewRefresh = false; // to force playlist view to refresh, if showing
 
@@ -375,6 +382,8 @@ export class HomeComponent implements OnInit, AfterViewInit {
 
     } else if (event.key === 'Escape' && this.wizard.showWizard === true && this.canCloseWizard === true) {
       this.wizard.showWizard = false;
+    } else if (event.key === 'Escape' && this.libraryUi.open()) {
+      this.libraryUi.close();
     } else if (event.key === 'Escape' && this.settingsModalOpen) {
       this.settingsModalOpen = false;
     } else if (event.key === 'Escape' && (this.rightClickShowing || this.renamingNow || this.sheetOverlayShowing)) {
@@ -396,6 +405,11 @@ export class HomeComponent implements OnInit, AfterViewInit {
   constructor(
     private http: HttpClient,
     public autoTagsSaveService: AutoTagsSaveService,
+    public duplicatesService: DuplicatesService,
+    public bulk: BulkActionsService,
+    public libraryUi: LibraryUiService,
+    public drivesService: DrivesService,
+    public activityService: ActivityService,
     public cd: ChangeDetectorRef,
     public filePathService: FilePathService,
     public imageElementService: ImageElementService,
@@ -409,7 +423,14 @@ export class HomeComponent implements OnInit, AfterViewInit {
     public translate: TranslateService,
     public wordFrequencyService: WordFrequencyService,
     public zone: NgZone,
-  ) { }
+  ) {
+    // elements were removed / changed by a service (bulk move, drive monitor, ...) => make the gallery re-run its filters
+    // (must live in the constructor: `effect` needs an injection context)
+    effect(() => {
+      this.bulk.viewRefresh();
+      this.deletePipeTrigger.update(v => !v);
+    });
+  }
 
   ngOnInit() {
     this.translate.setDefaultLang('en');
@@ -617,6 +638,7 @@ export class HomeComponent implements OnInit, AfterViewInit {
       }
 
       this.sourceFolderService.sourceFolderConnected[sourceIndex] = true;
+      this.deletePipeTrigger.update(value => !value);   // lists that hide offline videos must be built again
     });
 
     (window as any).myElectron.receiveFromMain('started-watching-this-dir', (sourceIndex: number) => {
@@ -637,6 +659,9 @@ export class HomeComponent implements OnInit, AfterViewInit {
         console.log('-- scan finished --');
         this.cd.detectChanges();
       }
+
+      // A drive that is offline gives no reliable list: never remove its videos because of it
+      if (this.sourceFolderService.sourceFolderConnected[sourceIndex] === false) { return; }
 
       const rootFolder: string = this.sourceFolderService.selectedSourceFolder[sourceIndex].path;
 
@@ -664,7 +689,15 @@ export class HomeComponent implements OnInit, AfterViewInit {
 
     // When `watch` folder and `chokidar` detects a file was deleted (can happen when renamed too!)
     // mark the element in `imageElements[]` as `deleted`
+    // the scan was not trusted (drive unplugged or asleep while it was read, or a suspiciously short list): nothing removed
+    (window as any).myElectron.receiveFromMain('scan-aborted', (sourceIndex: number) => {
+      this.sourceFolderService.removeCurrentScanning(sourceIndex);
+      this.allFinishedScanning.set(this.sourceFolderService.areAllFinishedScanning());
+      this.cd.detectChanges();
+    });
+
     (window as any).myElectron.receiveFromMain('single-file-deleted', (sourceIndex: number, partialPath: string) => {
+      if (this.sourceFolderService.sourceFolderConnected[sourceIndex] === false) { return; } // offline: not a deletion
       this.imageElementService.imageElements
         // tslint:disable-next-line:triple-equals
         .filter((element: ImageElement) => { return element.inputSource == sourceIndex; })
@@ -735,6 +768,7 @@ export class HomeComponent implements OnInit, AfterViewInit {
       this.imageElementService.finalArrayNeedsSaving = false;
 
       this.currentScreenshotSettings = finalObject.screenshotSettings;
+      this.libraryUi.hubSettings.set(finalObject.screenshotSettings);
 
       this.appState.currentVhaFile = pathToFile;
       this.appState.selectedOutputFolder = outputFolderPath;
@@ -1519,6 +1553,7 @@ export class HomeComponent implements OnInit, AfterViewInit {
     this.settingsButtons['showDetails'].toggled = false;
     this.settingsButtons['showDetails2'].toggled = false;
     this.settingsButtons['showFiles'].toggled = false;
+    this.settingsButtons['showTable'].toggled = false;
     this.settingsButtons['showFilmstrip'].toggled = false;
     this.settingsButtons['showFullView'].toggled = false;
     this.settingsButtons['showThumbnails'].toggled = false;
@@ -1698,6 +1733,8 @@ export class HomeComponent implements OnInit, AfterViewInit {
       this.startsWithSearchString = '';
       this.toggleButtonOpposite(uniqueKey);
       // ======== Other buttons ========================
+    } else if (uniqueKey === 'libraryManager') {
+      this.libraryUi.toggle();
     } else if (uniqueKey === 'compactView') {
       this.toggleButtonOpposite(uniqueKey);
       this.virtualScroller().refresh();
@@ -1828,7 +1865,7 @@ export class HomeComponent implements OnInit, AfterViewInit {
    * Decrease preview size
    */
   public decreaseSize(): void {
-    if (this.appState.currentView === 'showFiles') {
+    if (this.appState.currentView === 'showFiles' || this.appState.currentView === 'showTable') {
       return;
     }
     this.currentImgsPerRow++;
@@ -1840,7 +1877,7 @@ export class HomeComponent implements OnInit, AfterViewInit {
    * Increase preview size
    */
   public increaseSize(): void {
-    if (this.appState.currentView === 'showFiles') {
+    if (this.appState.currentView === 'showFiles' || this.appState.currentView === 'showTable') {
       return;
     }
     if (this.appState.currentView === 'showDetails') {
@@ -1923,6 +1960,10 @@ export class HomeComponent implements OnInit, AfterViewInit {
 
       case 'showFiles':
         this.textPaddingHeight = 20;
+        break;
+
+      case 'showTable':
+        this.textPaddingHeight = 0;
         break;
 
       case 'showClips':
@@ -2067,6 +2108,7 @@ export class HomeComponent implements OnInit, AfterViewInit {
     }
     this.sortType = this.appState.currentSort;
     this.imgsPerRow = this.appState.imgsPerRow;
+    if (!this.imgsPerRow['showTable']) { this.imgsPerRow['showTable'] = 1; } // settings saved before the table view existed
     this.currentImgsPerRow = this.imgsPerRow[this.appState.currentView];
     this.grabAllSettingsKeys().forEach(element => {
       if (settingsObject.buttonSettings[element]) {
@@ -2087,6 +2129,12 @@ export class HomeComponent implements OnInit, AfterViewInit {
       setTimeout(() => {
         this.settingsButtons['showTagTray'].toggled = true; // needs a delay to show up correctly
       }, 100);
+    }
+  
+    // one-time: videos open with a double click (single click selects) -- can be switched back in the Library manager
+    if (!this.appState.doubleClickMigrated) {
+      this.settingsButtons['doubleClickMode'].toggled = true;
+      this.appState.doubleClickMigrated = true;
     }
   }
 
@@ -2268,6 +2316,16 @@ export class HomeComponent implements OnInit, AfterViewInit {
    * Select a particular sort order (star rating, number of times played, etc)
    * @param type
    */
+  onTableSort(type: string): void {
+    this.selectFilterOrder(type as SortType);
+    this.scrollToTop();
+  }
+
+  onTableColumns(columns: string[]): void {
+    this.tableColumns = columns;
+    saveTableColumns(columns);
+  }
+
   selectFilterOrder(type: SortType): void {
     this.sortType = type;
     this.appState.currentSort = type;

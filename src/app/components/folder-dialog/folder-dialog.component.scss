@@ -1,0 +1,17 @@
+.backdrop { position: fixed; inset: 32px 0 0 0; background: rgba(0,0,0,.5); z-index: 700; }
+.panel { position: fixed; z-index: 701; top: 70px; left: 50%; transform: translateX(-50%); width: 660px; max-width: 94vw; max-height: calc(100vh - 110px); overflow: auto;
+  background: #f4f4f4; color: #222; border: 1px solid #777; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.5); padding: 16px 20px; font-size: 13px; }
+:host-context(.dark) .panel { background: #262626; color: #ddd; border-color: #555; }
+h3 { margin: 0 0 4px; font-size: 18px; } h4 { margin: 14px 0 6px; font-size: 14px; }
+.path { font-size: 12px; opacity: .7; word-break: break-all; margin-bottom: 6px; }
+.hint { opacity: .75; font-size: 12px; margin: 4px 0; line-height: 1.4; } .err { color: #e05555; opacity: 1; }
+label.check { display: flex; gap: 8px; align-items: flex-start; margin: 5px 0; cursor: pointer; } label.check.danger span { color: #d9534f; }
+.grid { display: flex; flex-wrap: wrap; gap: 12px 18px; margin: 8px 0 4px 22px; } .grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.grid input[type=number] { width: 90px; } select, input[type=number] { padding: 3px; }
+.warn { background: rgba(224,160,40,.18); border: 1px solid #d9a21b; border-radius: 6px; padding: 8px 10px; margin: 10px 0; line-height: 1.45; }
+.row-box { border: 1px solid rgba(128,128,128,.4); border-radius: 6px; padding: 8px 10px; margin: 8px 0; } .rt .why { opacity: .7; font-weight: 400; }
+.buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.dbtn { padding: 6px 16px; border-radius: 5px; border: 1px solid rgba(128,128,128,.6); background: rgba(128,128,128,.15); color: inherit; cursor: pointer; }
+.dbtn:hover:not([disabled]) { background: rgba(128,128,128,.3); } .dbtn[disabled] { opacity: .4; cursor: default; } .dbtn.primary { background: #3b82f6; color: #fff; border-color: #3b82f6; }
+.pt { display: flex; gap: 8px; align-items: center; margin: 4px 0 4px 22px; } .inline { display: flex; gap: 6px; align-items: center; }
+input[type=text] { padding: 3px; }

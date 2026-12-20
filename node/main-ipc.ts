@@ -11,6 +11,13 @@ import { SettingsObject } from '../interfaces/settings-object.interface';
 import { createDotPlsFile, writeVhaFileToDisk } from './main-support';
 import { replaceThumbnailWithNewImage } from './main-extract';
 import { closeWatcher, startWatcher, extractAnyMissingThumbs, removeThumbnailsNotInHub } from './main-extract-async';
+import { startFingerprinting, cancelFingerprinting, countFingerprinted } from './main-fingerprint';
+import { findDuplicates, cancelDuplicateSearch } from './main-duplicates';
+import { checkFiles, cancelCheck, expandPaths } from './main-check';
+import { scanThumbs, scanFolder, repairThumbs, cancelThumbRepair } from './main-thumbs-repair';
+import { forceConnectionCheck, forceCleanupScan, importFileAnyway } from './main-extract-async';
+import { refreshMediaInfo, cancelMediaInfo } from './main-mediainfo';
+import { moveFiles, compareFrames, listDrivesAsync, openManyWithPlayer } from './main-files-ops';
 
 /**
  * Set up the listeners
@@ -20,6 +27,106 @@ import { closeWatcher, startWatcher, extractAnyMissingThumbs, removeThumbnailsNo
  * @param systemMessages
  */
 export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
+
+  // ==================================================================================
+  //   Offline index (fingerprints) & duplicate finder
+  // ==================================================================================
+
+  ipc.on('fp-get-stats', (event, hashes: string[]) => {
+    countFingerprinted(hashes).then((n: number) => event.sender.send('fp-stats', n));
+  });
+
+  ipc.on('fp-start', (event, items, settings) => {
+    startFingerprinting(items, settings);
+  });
+
+  ipc.on('fp-cancel', () => {
+    cancelFingerprinting();
+  });
+
+  ipc.on('dup-start', (event, items, settings) => {
+    findDuplicates(items, settings);
+  });
+
+  ipc.on('dup-cancel', () => {
+    cancelDuplicateSearch();
+  });
+
+  // ----- check NEW files against the library -----
+  ipc.on('check-pick', (event, mode: 'files' | 'folder') => {
+    dialog.showOpenDialog(win, {
+      title: mode === 'folder' ? 'Choose a folder with new videos' : 'Choose new video files',
+      properties: mode === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'],
+    }).then((res) => {
+      if (res.canceled || !res.filePaths.length) { return; }
+      expandPaths(res.filePaths).then((files: string[]) => event.sender.send('check-paths', files));
+    });
+  });
+
+  ipc.on('check-expand', (event, paths: string[]) => {
+    expandPaths(paths).then((files: string[]) => event.sender.send('check-paths', files));
+  });
+
+  ipc.on('check-start', (event, paths, items, settings) => { checkFiles(paths, items, settings); });
+  ipc.on('check-cancel', () => { cancelCheck(); });
+
+  // ----- drives, monitoring, media info, bulk file operations, compare -----
+  ipc.on('check-folders-now', () => { forceConnectionCheck(); });
+  ipc.on('cleanup-missing', (event, inputSource: number) => { forceCleanupScan(inputSource); });
+
+  ipc.on('drives-list', (event) => { listDrivesAsync().then((list) => event.sender.send('drives-result', list)); });
+
+  ipc.on('import-file-anyway', (event, payload) => { importFileAnyway(payload); });
+
+  ipc.on('set-drive-options', (event, excludes: string[], resyncMinutes: number, sequential?: boolean, gapSeconds?: number) => {
+    if (typeof sequential === 'boolean') { GLOBALS.startupSequential = sequential; }
+    if (typeof gapSeconds === 'number' && gapSeconds >= 0) { GLOBALS.startupGapSeconds = gapSeconds; }
+    if (Array.isArray(excludes)) { GLOBALS.driveExcludes = excludes.filter((x: string) => !!x && x.trim()).map((x: string) => x.trim()); }
+    if (typeof resyncMinutes === 'number' && resyncMinutes >= 0) { GLOBALS.resyncMinutes = resyncMinutes; }
+  });
+
+  ipc.on('mediainfo-refresh', (event, items, workers) => { refreshMediaInfo(items, workers); });
+  ipc.on('mediainfo-cancel', () => { cancelMediaInfo(); });
+
+  ipc.on('pick-folder', (event, purpose: string, title: string) => {
+    dialog.showOpenDialog(win, { title: title || 'Choose a folder', properties: ['openDirectory', 'createDirectory'] })
+      .then((res) => {
+        if (!res.canceled && res.filePaths.length) { event.sender.send('picked-folder', purpose, res.filePaths[0]); }
+      });
+  });
+
+  ipc.on('move-files', (event, jobs, destDir: string) => { moveFiles(jobs, destDir); });
+  ipc.on('compare-frames', (event, req) => { compareFrames(req); });
+
+  ipc.on('open-many-files', (event, execPath: string, files: string[], args: string) => {
+    if (!files || !files.length) { return; }
+    if (execPath) { openManyWithPlayer(execPath, files, args); }
+    else { files.slice(0, 8).forEach((f: string) => shell.openPath(f)); }
+  });
+
+  // ----- thumbnails / storyboards -----
+  ipc.on('thumbs-scan', (event, items) => { scanThumbs(items); });
+  ipc.on('thumbs-repair', (event, items, workers, opts) => { repairThumbs(items, workers, opts); });
+  ipc.on('folder-scan', (event, inputSource, items) => { scanFolder(inputSource, items); });
+  ipc.on('thumbs-cancel', () => { cancelThumbRepair(); });
+
+  /**
+   * Export the whole catalog (everything the hub knows, incl. videos on offline drives) as CSV
+   */
+  ipc.on('export-catalog-csv', (event, rows: string[][]) => {
+    dialog.showSaveDialog(win, {
+      title: 'Export catalog',
+      defaultPath: GLOBALS.hubName + '-catalog.csv',
+      filters: [{ name: 'CSV', extensions: ['csv'] }],
+    }).then((res) => {
+      if (res.canceled || !res.filePath) { return; }
+      const esc = (v: string) => '"' + String(v).replace(/"/g, '""') + '"';
+      const text = '\ufeff' + rows.map((r: string[]) => r.map(esc).join(',')).join('\r\n');
+      fs.writeFile(res.filePath, text, 'utf8', (err) => {
+        event.sender.send('catalog-exported', err ? 'error' : res.filePath);
+      });
+    });
+  });
 
   /**
    * Un-Maximize the window
@@ -263,16 +370,30 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
    */
   ipc.on('stop-watching-folder', (event, watchedFolderIndex: number) => {
     console.log('stop watching:', watchedFolderIndex);
+    if (GLOBALS.selectedSourceFolders[watchedFolderIndex]) { GLOBALS.selectedSourceFolders[watchedFolderIndex].watch = false; }
     closeWatcher(watchedFolderIndex);
   });
 
   /**
    * Stop watching a particular folder
    */
-  ipc.on('start-watching-folder', (event, watchedFolderIndex: string, path2: string, persistent: boolean) => {
+  ipc.on('start-watching-folder', (event, watchedFolderIndex: string, path2: string, persistent: boolean, extract?: any, filters?: any) => {
     // annoyingly it's not a number :     ^^^^^^^^^^^^^^^^^^ -- because object keys are strings :(
     console.log('start watching:', watchedFolderIndex, path2, persistent);
-    startWatcher(parseInt(watchedFolderIndex, 10), path2, persistent);
+    startWatcher(parseInt(watchedFolderIndex, 10), path2, persistent, extract, filters);
+  });
+
+  /**
+   * the user changed the extraction choices of one source folder
+   */
+  ipc.on('set-folder-filters', (event, inputSource: number, filters: any) => {
+    const folder = GLOBALS.selectedSourceFolders[inputSource];
+    if (folder) { folder.filters = filters || undefined; }
+  });
+
+  ipc.on('set-folder-extract', (event, inputSource: number, extract: any) => {
+    const folder = GLOBALS.selectedSourceFolders[inputSource];
+    if (folder) { folder.extract = extract; }
   });
 
   /**

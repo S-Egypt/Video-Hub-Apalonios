@@ -26,9 +26,13 @@ import * as path from 'path';
 const spawn = require('child_process').spawn;
 
 const ffmpegPath = require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
+const ffprobePath = require('@ffprobe-installer/ffprobe').path.replace('app.asar', 'app.asar.unpacked');
+const execFile = require('child_process').execFile;
 
 import { GLOBALS } from './main-globals';
 
+import type { ExtractKinds } from '../interfaces/folder-extract';
+import { noKinds } from '../interfaces/folder-extract';
 import type { ImageElement, ScreenshotSettings } from '../interfaces/final-object.interface';
 
 
@@ -131,6 +135,7 @@ const generatePreviewClipArgs = (
   clipSnippets: number,
   snippetLength: number,
   savePath: string,
+  withAudio: boolean = true,
 ): string[] => {
 
   let current = 1;
@@ -144,18 +149,18 @@ const generatePreviewClipArgs = (
     const time = current * step;
     const preview_duration = snippetLength;
     args.push('-ss', time.toString(), '-t', preview_duration.toString(), '-i', pathToVideo);
-    concat += '[' + (current - 1) + ':V]' + '[' + (current - 1) + ':a]';
+    concat += '[' + (current - 1) + ':V]' + (withAudio ? '[' + (current - 1) + ':a]' : '');
     current++;
   }
 
-  concat += 'concat=n=' + totalCount + ':v=1:a=1[v][a];[v]scale=-2:' + clipHeight + '[v2]';
-  args.push('-filter_complex',
-            concat,
-            '-map',
-            '[v2]',
-            '-map',
-            '[a]',
-            savePath);
+  if (withAudio) {
+    concat += 'concat=n=' + totalCount + ':v=1:a=1[v][a];[v]scale=-2:' + clipHeight + '[v2]';
+    args.push('-filter_complex', concat, '-map', '[v2]', '-map', '[a]', savePath);
+  } else {
+    // videos without an audio track (very common!) can not be concatenated with `a=1`
+    concat += 'concat=n=' + totalCount + ':v=1:a=0[v];[v]scale=-2:' + clipHeight + '[v2]';
+    args.push('-filter_complex', concat, '-map', '[v2]', savePath);
+  }
   // phfff glad that's over
 
   return args;
@@ -187,71 +192,51 @@ const extractFirstFrameArgs = (
 //          Extraction engine
 // ========================================================================================
 
+export interface ExtractResult {
+  ok: boolean;            // everything that was asked for is present at the end
+  thumb: boolean;
+  filmstrip: boolean;
+  clip: boolean;
+  rewrote: ExtractKinds;  // which files were (re)written by this run
+  reason?: string;
+}
+
 /**
- * Extract thumbnail, filmstrip, and possibly clip
+ * Extract thumbnail, filmstrip, and possibly clip -- robustly.
  *
- * Extract following this order. Each stage returns a boolean
- * (^) means RESTART -- go back to (1) with the next item-to-extract on the list
- *
- * SOURCE FILE ============================
- *   (1) check if input file exists
- *         T:                           (2)
- *         F:                           (^) restart
- * THUMB ==================================
- *   (2) check thumb exists
- *         T:                           (4)
- *         F:                           (3)
- *   (3) extract the SINGLE screenshot
- *         T:                           (4)
- *         F:                           (^) restart - assume corrupt
- * FILMSTRIP ==============================
- *   (4) check filmstrip exists
- *         T:                           (6)
- *         F:                           (5)
- *   (5) extract the FILMSTRIP
- *         T: (clipSnippets === 0) ?
- *             T:   nothing to do       (^) restart
- *             F:                       (6)
- *         F:                           (^) restart - assume corrupt
- * CLIP ===================================
- *   (6) check clip exists
- *         T:                           (8)
- *         F:                           (7)
- *   (7) extract the CLIP
- *         T:                           (8)
- *         F:                           (^) restart - assume corrupt
- * CLIP THUMB =============================
- *   (8) check clip thumb exists
- *         T:                           (^) restart
- *         F:                           (9)
- *   (9) extract the CLIP preview
- *         T:                           (^) restart
- *         F:                           (^) restart
+ * Every step:
+ *   - is only "successful" if ffmpeg exited cleanly AND a non-empty file really exists
+ *   - writes to a temporary name first, so a killed / crashed ffmpeg never leaves a broken file behind
+ *   - has fallbacks (other seek positions, frame-by-frame filmstrip, clip without audio)
  *
  * @param currentElement     -- ImageElement to extract thumbs
  * @param videoFolderPath    -- path to base folder where videos are
  * @param screenshotFolder   -- path to folder where .jpg files will be saved
  * @param screenshotSettings -- ScreenshotSettings object
- * @param done               -- execute this method when done extracting
  */
-export function extractAll(
+export async function extractAllWithResult(
   currentElement: ImageElement,
   videoFolderPath: string,
   screenshotFolder: string,
   screenshotSettings: ScreenshotSettings,
-  done
-): void {
+  kinds?: ExtractKinds,       // what to create when missing (default: thumbnail + storyboard, clips if the settings make clips)
+  overwrite?: ExtractKinds,   // what to re-create even if it already exists (default: nothing)
+): Promise<ExtractResult> {
 
-  const clipHeight:       number = screenshotSettings.clipHeight;        // -- number in px how tall each clip should be
-  const clipSnippets:     number = screenshotSettings.clipSnippets;      // -- number of clip snippets to extract; 0 == do not extract clip
-  const screenshotHeight: number = screenshotSettings.height;            // -- number in px how tall each screenshot should be
-  const snippetLength:    number = screenshotSettings.clipSnippetLength; // -- length of each snippet in the clip
+  const clipHeight:       number = screenshotSettings.clipHeight;
+  const clipSnippets:     number = screenshotSettings.clipSnippets;      // 0 == do not extract clip
+  const screenshotHeight: number = screenshotSettings.height;
+  const snippetLength:    number = screenshotSettings.clipSnippetLength;
+
+  const want: ExtractKinds = { ...(kinds || { thumbnail: true, storyboard: true, clips: clipSnippets > 0 }) };
+  const over: ExtractKinds = { ...(overwrite || noKinds()) };
+  if (clipSnippets <= 0) { want.clips = false; over.clips = false; }   // nothing to build a clip from
 
   const pathToVideo: string = path.join(videoFolderPath, currentElement.partialPath, currentElement.fileName);
 
-  const duration:     number = currentElement.duration;
+  const duration:     number = currentElement.duration > 0 ? currentElement.duration : 0;
   const fileHash:     string = currentElement.hash;
-  const numOfScreens: number = currentElement.screens;
+  const numOfScreens: number = Math.max(2, currentElement.screens || 3);
   const sourceHeight: number = currentElement.height;
 
   const thumbnailSavePath: string = path.normalize(screenshotFolder + '/thumbnails/' + fileHash + '.jpg');
@@ -259,114 +244,248 @@ export function extractAll(
   const clipSavePath:      string = path.normalize(screenshotFolder + '/clips/' +      fileHash + '.mp4');
   const clipThumbSavePath: string = path.normalize(screenshotFolder + '/clips/' +      fileHash + '.jpg');
 
+  const result: ExtractResult = {
+    ok: false, thumb: !want.thumbnail, filmstrip: !want.storyboard, clip: !want.clips,
+    rewrote: noKinds(),
+  };
+
   const maxRunTime: ExtractionDurations = setExtractionDurations(
     sourceHeight, numOfScreens, screenshotHeight, clipSnippets, snippetLength, clipHeight
   );
 
-  checkFileExists(pathToVideo)                                                            // (1)
-    .then((videoFileExists: boolean) => {
-      // console.log('01 - video file live = ' + videoFileExists);
+  try {
+    // (1) the video itself
+    if (!(await checkFileExists(pathToVideo))) {
+      result.reason = 'video file not found (drive offline?)';
+      return result;
+    }
 
-      if (!videoFileExists) {
-        throw new Error('VIDEO FILE NOT PRESENT');
-      } else {
-        return checkFileExists(thumbnailSavePath);                                        // (2)
-      }
-    })
-    .then((thumbExists: boolean) => {
-      // console.log('02 - thumbnail already present = ' + thumbExists);
-
-      if (thumbExists) {
-        return true;
-      } else {
-        const ffmpegArgs: string[] =  extractSingleFrameArgs(
-          pathToVideo, screenshotHeight, duration, thumbnailSavePath
-        );
-
-        return spawn_ffmpeg_and_run(ffmpegArgs, maxRunTime.thumb, 'thumb');               // (3)
-      }
-    })
-    .then((thumbSuccess: boolean) => {
-      // console.log('03 - single screenshot now present = ' + thumbSuccess);
-
-      if (!thumbSuccess) {
-        throw new Error('SINGLE SCREENSHOT EXTRACTION TIMED OUT - LIKELY CORRUPT');
-      } else {
-        return checkFileExists(filmstripSavePath);                                        // (4)
-      }
-    })
-    .then((filmstripExists: boolean) => {
-      // console.log('04 - filmstrip already present = ' + filmstripExists);
-
-      if (filmstripExists) {
-        return true;
-      } else {
-
-        const ffmpegArgs: string [] = generateScreenshotStripArgs(
-          pathToVideo, duration, screenshotHeight, numOfScreens, filmstripSavePath
-        );
-
-        return spawn_ffmpeg_and_run(ffmpegArgs, maxRunTime.filmstrip, 'filmstrip');       // (5)
-      }
-    })
-    .then((filmstripSuccess: boolean) => {
-      // console.log('05 - filmstrip now present = ' + filmstripSuccess);
-
-      if (!filmstripSuccess) {
-        throw new Error('FILMSTRIP GENERATION TIMED OUT - LIKELY CORRUPT');
-      } else if (clipSnippets === 0) {
-        throw new Error('USER DOES NOT WANT CLIPS');
-      } else {
-        return checkFileExists(clipSavePath);                                             // (6)
-      }
-    })
-    .then((clipExists: boolean) => {
-      // console.log('04 - preview clip already present = ' + clipExists);
-
-      if (clipExists) {
-        return true;
-      } else {
-
-        const ffmpegArgs: string[] = generatePreviewClipArgs(
-          pathToVideo, duration, clipHeight, clipSnippets, snippetLength, clipSavePath
-        );
-
-        return spawn_ffmpeg_and_run(ffmpegArgs, maxRunTime.clip, 'clip');                 // (7)
-      }
-
-    })
-    .then((clipGenerationSuccess: boolean) => {
-      // console.log('07 - preview clip now present = ' + clipGenerationSuccess);
-
-      if (clipGenerationSuccess) {
-        return checkFileExists(clipThumbSavePath);                                        // (8)
-      } else {
-        throw new Error('ERROR GENERATING CLIP');
-      }
-    })
-    .then((clipThumbExists: boolean) => {
-      // console.log('05 - preview clip thumb already present = ' + clipThumbExists);
-
-      if (clipThumbExists) {
-        return true;
-      } else {
-        const ffmpegArgs: string[] = extractFirstFrameArgs(clipSavePath, clipThumbSavePath);
-
-        return spawn_ffmpeg_and_run(ffmpegArgs, maxRunTime.clipThumb, 'clip thumb');      // (9)
-      }
-    })
-    .then((success: boolean) => {
-      // console.log('09 - preview clip thumb now exists = ' + success);
-
-      if (success) {
-        // console.log('======= ALL STEPS SUCCESSFUL ==========');
-      }
-      done();
-    })
-    .catch((err) => {
-      // console.log('===> ERROR - RESTARTING: ' + err);
-      done();
+    ['thumbnails', 'filmstrips', 'clips'].forEach((d: string) => {
+      try { fs.mkdirSync(path.join(screenshotFolder, d), { recursive: true }); } catch (e) { /* ignore */ }
     });
+
+    let effectiveDuration = duration; // may be corrected below when the stored duration turns out to be wrong
+    let durationChecked = false;
+
+    // (2) single thumbnail
+    if (want.thumbnail) {
+      const exists = await hasContent(thumbnailSavePath);
+      if (exists && !over.thumbnail) {
+        result.thumb = true;
+      } else {
+        // written to a temporary file first: a failed overwrite leaves the old picture untouched
+        const t = await extractThumbnailWithFallbacks(
+          pathToVideo, screenshotHeight, duration, thumbnailSavePath, maxRunTime.thumb
+        );
+        result.thumb = t.ok || exists;
+        result.rewrote.thumbnail = t.ok;
+        if (t.firstSeekFailed) {
+          // seeking to duration/10 failed => the stored duration is probably wrong (or 0). Ask ffprobe again.
+          durationChecked = true;
+          const real = await probeDuration(pathToVideo);
+          if (real > 0) { effectiveDuration = real; }
+        }
+      }
+      if (!result.thumb) {
+        result.reason = 'could not read any frame (file corrupt or unsupported codec)';
+        return result;
+      }
+    }
+
+    // (3) filmstrip
+    if (want.storyboard) {
+      const exists = await hasContent(filmstripSavePath);
+      if (exists && !over.storyboard) {
+        result.filmstrip = true;
+      } else {
+        const strip = (d: number) => spawn_ffmpeg_and_run(
+          generateScreenshotStripArgs(pathToVideo, d, screenshotHeight, numOfScreens, filmstripSavePath),
+          maxRunTime.filmstrip, 'filmstrip', filmstripSavePath
+        );
+        let ok = await strip(effectiveDuration);
+        if (!ok && !durationChecked) {
+          const real = await probeDuration(pathToVideo);
+          if (real > 0 && Math.abs(real - effectiveDuration) > 1) { effectiveDuration = real; ok = await strip(real); }
+        }
+        if (!ok) {
+          const thumbForGaps = (await hasContent(thumbnailSavePath)) ? thumbnailSavePath : '';
+          ok = await extractFilmstripFrameByFrame(
+            pathToVideo, effectiveDuration, screenshotHeight, numOfScreens, filmstripSavePath, thumbForGaps, maxRunTime.thumb
+          );
+        }
+        result.filmstrip = ok || exists;
+        result.rewrote.storyboard = ok;
+      }
+      if (!result.filmstrip) {
+        result.reason = 'could not build the storyboard';
+        return result;
+      }
+    }
+
+    // (4) preview clip (optional)
+    if (want.clips) {
+      const exists = await hasContent(clipSavePath);
+      let madeClip = false;
+      if (exists && !over.clips) {
+        result.clip = true;
+      } else {
+        let ok = await spawn_ffmpeg_and_run(
+          generatePreviewClipArgs(pathToVideo, effectiveDuration, clipHeight, clipSnippets, snippetLength, clipSavePath, true),
+          maxRunTime.clip, 'clip', clipSavePath
+        );
+        if (!ok) { // most often: the video has no audio track
+          ok = await spawn_ffmpeg_and_run(
+            generatePreviewClipArgs(pathToVideo, effectiveDuration, clipHeight, clipSnippets, snippetLength, clipSavePath, false),
+            maxRunTime.clip, 'clip (no audio)', clipSavePath
+          );
+        }
+        result.clip = ok || exists;
+        madeClip = ok;
+        result.rewrote.clips = ok;
+      }
+
+      if (result.clip && (madeClip || !(await hasContent(clipThumbSavePath)))) {
+        await spawn_ffmpeg_and_run(
+          extractFirstFrameArgs(clipSavePath, clipThumbSavePath), maxRunTime.clipThumb, 'clip thumb', clipThumbSavePath
+        );
+      }
+      if (!result.clip) { result.reason = 'could not build the preview clip'; }
+    }
+
+    result.ok = result.thumb && result.filmstrip && result.clip;
+    return result;
+
+  } catch (err) {
+    result.reason = String(err && (err as any).message || err);
+    return result;
+  }
+}
+
+/**
+ * Backwards compatible wrapper used by the import queue
+ */
+export function extractAll(
+  currentElement: ImageElement,
+  videoFolderPath: string,
+  screenshotFolder: string,
+  screenshotSettings: ScreenshotSettings,
+  done,
+  kinds?: ExtractKinds,
+): void {
+  extractAllWithResult(currentElement, videoFolderPath, screenshotFolder, screenshotSettings, kinds)
+    .then(() => done(), () => done());
+}
+
+/**
+ * Try several seek positions (and finally "no seek") until a frame comes out
+ */
+async function extractThumbnailWithFallbacks(
+  pathToVideo: string,
+  screenshotHeight: number,
+  duration: number,
+  savePath: string,
+  maxMs: number
+): Promise<{ ok: boolean, firstSeekFailed: boolean }> {
+
+  const candidates: number[] = duration > 0
+    ? [duration / 10, duration / 3, duration / 2, Math.min(1, duration / 2), 0]
+    : [0, 1];
+  const tried = new Set<string>();
+
+  for (const t of candidates) {
+    const key = t.toFixed(2);
+    if (tried.has(key)) { continue; }
+    tried.add(key);
+    const args = extractSingleFrameArgs(pathToVideo, screenshotHeight, 0, savePath);
+    args[1] = t.toString(); // replace the `-ss` value
+    if (await spawn_ffmpeg_and_run(args, maxMs, 'thumb', savePath)) {
+      return { ok: true, firstSeekFailed: tried.size > 1 };
+    }
+  }
+
+  // last resort: let ffmpeg pick a representative frame among the first ones, no seeking at all
+  const ssWidth = screenshotHeight * (16 / 9);
+  const ok = await spawn_ffmpeg_and_run([
+    '-i', pathToVideo, '-frames:v', '1', '-q:v', '2',
+    '-vf', 'thumbnail=30,' + scaleAndPadString(ssWidth, screenshotHeight),
+    savePath,
+  ], maxMs * 2, 'thumb (last resort)', savePath);
+  return { ok, firstSeekFailed: true };
+}
+
+/**
+ * Container duration in seconds according to ffprobe (0 if unknown)
+ */
+function probeDuration(pathToVideo: string): Promise<number> {
+  return new Promise((resolve) => {
+    execFile(
+      ffprobePath,
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', pathToVideo],
+      { timeout: 30000, windowsHide: true },
+      (err: any, out: string) => {
+        const d = parseFloat(String(out || '').trim());
+        resolve(!err && isFinite(d) && d > 0 ? d : 0);
+      }
+    );
+  });
+}
+
+/**
+ * Slower but much more tolerant than the single big `hstack` command:
+ * grab every frame on its own, substitute the thumbnail for any frame that can not be read,
+ * then glue the frames together.
+ */
+async function extractFilmstripFrameByFrame(
+  pathToVideo: string,
+  duration: number,
+  screenshotHeight: number,
+  numberOfScreenshots: number,
+  savePath: string,
+  thumbnailPath: string,
+  maxMsPerFrame: number
+): Promise<boolean> {
+
+  const step: number = duration / (numberOfScreenshots + 1);
+  const ssWidth: number = screenshotHeight * (16 / 9);
+  const frames: string[] = [];
+
+  try {
+    for (let i = 0; i < numberOfScreenshots; i++) {
+      const framePath = savePath + '.f' + i + '.jpg';
+      const target = (i + 1) * step;
+      const times = [target, target * 0.9, target * 0.5, 0];
+      let got = false;
+
+      for (const t of times) {
+        const ok = await spawn_ffmpeg_and_run([
+          '-ss', t.toString(), '-i', pathToVideo, '-frames:v', '1', '-q:v', '2',
+          '-vf', scaleAndPadString(ssWidth, screenshotHeight), framePath
+        ], maxMsPerFrame, 'filmstrip frame', framePath);
+        if (ok) { got = true; break; }
+      }
+      if (!got) {                                   // never leave a hole in the strip
+        if (thumbnailPath) { fs.copyFileSync(thumbnailPath, framePath); }
+        else if (frames.length) { fs.copyFileSync(frames[frames.length - 1], framePath); }
+        else { return false; }
+      }
+      frames.push(framePath);
+    }
+
+    if (frames.length === 1) {
+      fs.copyFileSync(frames[0], savePath);
+      return true;
+    }
+
+    const args: string[] = [];
+    let labels = '';
+    frames.forEach((f: string, i: number) => { args.push('-i', f); labels += '[' + i + ':v]'; });
+    args.push('-filter_complex', labels + 'hstack=inputs=' + frames.length, '-frames:v', '1', '-q:v', '3', savePath);
+
+    return await spawn_ffmpeg_and_run(args, maxMsPerFrame * 2, 'filmstrip glue', savePath);
+
+  } finally {
+    frames.forEach((f: string) => { try { fs.unlinkSync(f); } catch (e) { /* ignore */ } });
+  }
 }
 
 // ========================================================================================
@@ -417,11 +536,13 @@ function setExtractionDurations(
   const sourceRatio = (sourceHeight === 0) ? 1 : (sourceHeight / 720); // 3 when source is 4k
   const sourceFactor = 1 + (sourceRatio * sourceRatio / 3); // square of ratio
 
-  return {                                                                           // for me:
-    thumb:     500 * sourceFactor * thumbHeightFactor,                               // never above 800ms
-    filmstrip: 350 * sourceFactor * thumbHeightFactor * numOfScreens,                // rarely above 15s, but 4K 30screens took 50s
-    clip:      350 * sourceFactor * clipHeightFactor * clipSnippets * snippetLength, // rarely above 15s
-    clipThumb: 400 * clipHeightRatio,                                                // never above 600ms
+  // Generous on purpose: the old, tight limits killed ffmpeg on slow drives, network shares and big HEVC / 4K files,
+  // which meant those videos never got a thumbnail. Corrupt files normally fail fast, they do not hang.
+  return {
+    thumb:     Math.max(30000,  2500 * sourceFactor * thumbHeightFactor),
+    filmstrip: Math.max(90000,  1500 * sourceFactor * thumbHeightFactor * numOfScreens),
+    clip:      Math.max(120000, 1500 * sourceFactor * clipHeightFactor * clipSnippets * snippetLength),
+    clipThumb: Math.max(20000,  1500 * clipHeightRatio),
   };
 }
 
@@ -430,9 +551,20 @@ function setExtractionDurations(
  * @param pathToFile string
  */
 function checkFileExists(pathToFile: string): Promise<boolean> {
-  return new Promise((resolve, reject) => {
-    fs.access(pathToFile, fs.constants.F_OK, (err: any) => {
-      return(resolve(!err));
+  return new Promise((resolve) => {
+    fs.access(pathToFile, fs.constants.F_OK, (err: any) => resolve(!err));
+  });
+}
+
+/**
+ * File exists AND is not empty (an empty / half written jpg counts as missing; it is deleted)
+ */
+function hasContent(pathToFile: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    fs.stat(pathToFile, (err: any, st: any) => {
+      if (err) { resolve(false); return; }
+      if (st.size > 0) { resolve(true); return; }
+      fs.unlink(pathToFile, () => resolve(false));
     });
   });
 }
@@ -480,50 +612,80 @@ function scaleAndPadString(width: number, height: number): string {
 }
 
 /**
- * Spawn ffmpeg and run the appropriate arguments
- * Kill the process after maxRunningTime
- * @param args            args to pass into ffmpeg
+ * Spawn ffmpeg and run the appropriate arguments.
+ * Kill the process after maxRunningTime.
+ *
+ * Resolves `true` only when ffmpeg exited with code 0 and (if `finalOutput` is given)
+ * a non-empty output file exists. The output is written to a temporary file first and renamed on success.
+ *
+ * @param args            args to pass into ffmpeg (the last one must be the output path when `finalOutput` is used)
  * @param maxRunningTime  maximum time to run ffmpeg
  * @param description     log for console.log
+ * @param finalOutput     path of the file that must exist afterwards
  */
 function spawn_ffmpeg_and_run(
   args: string[],
   maxRunningTime: number,
-  description: string
+  description: string,
+  finalOutput?: string
 ): Promise<boolean> {
 
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
 
-    // Uncomment things in this method (and the `performance` import) to check how long extraction takes
-    // const t0: number = performance.now();
+    let tmpOutput: string | undefined;
+    let finalArgs = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args];
 
-    const ffmpeg_process = spawn(ffmpegPath, args);
+    if (finalOutput) {
+      const parsed = path.parse(finalOutput);
+      tmpOutput = path.join(parsed.dir, parsed.name + '.tmp' + parsed.ext);
+      finalArgs = [...finalArgs.slice(0, -1), tmpOutput];
+      try { fs.unlinkSync(tmpOutput); } catch (e) { /* not there, fine */ }
+    }
+
+    const cleanup = () => { if (tmpOutput) { try { fs.unlinkSync(tmpOutput); } catch (e) { /* ignore */ } } };
+
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) { return; }
+      settled = true;
+      clearTimeout(killProcessTimeout);
+      resolve(ok);
+    };
+
+    let ffmpeg_process;
+    try {
+      ffmpeg_process = spawn(ffmpegPath, finalArgs, { windowsHide: true });
+    } catch (e) {
+      resolve(false);
+      return;
+    }
 
     const killProcessTimeout = setTimeout(() => {
-      if (!ffmpeg_process.killed) {
-        ffmpeg_process.kill();
-        // console.log(description + ' KILLED EARLY');
-        return resolve(false);
-      }
+      try { ffmpeg_process.kill(); } catch (e) { /* ignore */ }
+      cleanup();
+      finish(false);
     }, maxRunningTime);
 
     // Note from past Cal to future Cal:
     // ALWAYS READ THE DATA, EVEN IF YOU DO NOTHING WITH IT
     ffmpeg_process.stdout.on('data', data => {
-      if (GLOBALS.debug) {
-        console.log(data);
-      }
+      if (GLOBALS.debug) { console.log(data); }
     });
     ffmpeg_process.stderr.on('data', data => {
-      if (GLOBALS.debug) {
-        console.log('grep stderr: ' + data);
-      }
+      if (GLOBALS.debug) { console.log('ffmpeg ' + description + ': ' + data); }
     });
-    ffmpeg_process.on('exit', () => {
-      clearTimeout(killProcessTimeout);
-      // const t1: number = performance.now();
-      // console.log(description + ' ' + Math.round(t1 - t0) + ' < ' + maxRunningTime);
-      return resolve(true);
+    ffmpeg_process.on('error', () => { cleanup(); finish(false); });
+    ffmpeg_process.on('close', (code: number) => {
+      if (settled) { cleanup(); return; }
+      if (code !== 0) { cleanup(); finish(false); return; }
+      if (!finalOutput) { finish(true); return; }
+
+      fs.stat(tmpOutput, (err: any, st: any) => {
+        if (err || st.size === 0) { cleanup(); finish(false); return; }
+        fs.rename(tmpOutput, finalOutput, (err2: any) => {
+          if (err2) { cleanup(); finish(false); } else { finish(true); }
+        });
+      });
     });
 
   });

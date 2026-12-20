@@ -7,6 +7,7 @@ export type SupportedView = 'showThumbnails'
                           | 'showDetails'
                           | 'showDetails2'
                           | 'showFiles'
+                          | 'showTable'
                           | 'showClips';
 
 export const AllSupportedViews: SupportedView[] = [
@@ -16,6 +17,7 @@ export const AllSupportedViews: SupportedView[] = [
                             'showDetails',
                             'showDetails2',
                             'showFiles',
+                            'showTable',
                             'showClips',
 ];
 

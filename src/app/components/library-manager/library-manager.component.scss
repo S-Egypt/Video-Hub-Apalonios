@@ -1,0 +1,14 @@
+:host { display: block; }
+.lm { position: fixed; top: 32px; left: 0; right: 0; bottom: 0; z-index: 600; display: flex; flex-direction: column; background: #f0f0f0; color: #222; }
+.lm.dark { background: #1c1c1c; color: #ddd; }
+.tabs { display: flex; align-items: center; gap: 4px; padding: 8px 14px 0; border-bottom: 1px solid rgba(128,128,128,.5); background: rgba(128,128,128,.12); }
+.title { font-weight: 700; margin-right: 14px; font-size: 15px; }
+.tabs button { border: 0; background: transparent; color: inherit; padding: 8px 16px; cursor: pointer; border-bottom: 3px solid transparent; font-size: 13px; }
+.tabs button:hover { background: rgba(128,128,128,.2); }
+.tabs button.active { border-bottom-color: #3b82f6; font-weight: 700; }
+.tabs .close { border: 1px solid rgba(128,128,128,.6); border-radius: 5px; padding: 4px 12px; margin: 0 10px 6px 0; }  /* on the left: the progress indicator of the main window sits at the top right */
+.tabs { padding-right: 200px; }
+.tabs button.busy { color: #3b82f6; }
+.grow { flex: 1; }
+.body { flex: 1; overflow: auto; }
+.pane[hidden] { display: none; }

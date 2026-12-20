@@ -59,6 +59,15 @@ import { SimilarTrayComponent } from './components/similar-tray/similar-tray.com
 import { SliderFilterComponent } from './components/slider-filter/slider-filter.component';
 import { SortOrderComponent } from './components/sort-order/sort-order.component';
 import { StarFilterComponent } from './components/star-filter/star-filter.component';
+import { DuplicatesComponent } from './components/duplicates/duplicates.component';
+import { CompareComponent } from './components/compare/compare.component';
+import { DrivesComponent } from './components/drives/drives.component';
+import { ActivityComponent } from './components/activity/activity.component';
+import { FoldersComponent } from './components/folders/folders.component';
+import { FolderDialogComponent } from './components/folder-dialog/folder-dialog.component';
+import { LibraryManagerComponent } from './components/library-manager/library-manager.component';
+import { TableRowComponent } from './components/views/table/table-row.component';
+import { TableToolbarComponent } from './components/table-toolbar/table-toolbar.component';
 import { StatisticsComponent } from './components/statistics/statistics.component';
 import { SvgDefinitionsComponent } from './components/icon/svg-definitions.component';
 import { TagColorPickerComponent } from './components/tag-color-picker/tag-color-picker.component';
@@ -174,6 +183,15 @@ import { YearPipe } from './pipes/year.pipe';
     StarFilterComponent,
     StarFilterPipe,
     StartsWithSearchPipe,
+    DuplicatesComponent,
+    CompareComponent,
+    DrivesComponent,
+    ActivityComponent,
+    FoldersComponent,
+    FolderDialogComponent,
+    LibraryManagerComponent,
+    TableRowComponent,
+    TableToolbarComponent,
     StatisticsComponent,
     SvgDefinitionsComponent,
     TagColorPickerComponent,

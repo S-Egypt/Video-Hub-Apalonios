@@ -1,0 +1,89 @@
+<div class="drv">
+
+  <section>
+    <h2>Drives on this computer</h2>
+    <p class="hint">
+      Add a whole drive to the hub. System folders (Recycle Bin, Windows, Program Files …) are skipped.
+      With <b>Monitor in background</b> the hub follows the drive: new, deleted, moved and renamed videos are picked up
+      automatically (moved files keep their tags and ratings), and unplugging the drive never deletes anything from the hub.
+    </p>
+    <div class="row"><button class="dbtn" (click)="drives.refreshDrives()">Refresh list</button>
+      <button class="dbtn" (click)="addFolder()">Add any folder…</button></div>
+
+    <table class="list">
+      <tr><th>Drive</th><th>Size</th><th>Free</th><th></th></tr>
+      @for (d of drives.drives(); track d.path) {
+        <tr>
+          <td><b>{{ d.path }}</b></td>
+          <td>{{ size(d.total) }}</td><td>{{ size(d.free) }}</td>
+          <td>
+            @if (isSource(d.path)) { <span class="badge on">in hub</span> }
+            @else {
+              <button class="dbtn small primary" (click)="fe.openAdd(d.path, true)">Add + monitor…</button>
+              <button class="dbtn small" (click)="fe.openAdd(d.path, false)">Add (scan once)…</button>
+            }
+          </td>
+        </tr>
+      }
+    </table>
+  </section>
+
+  <section>
+    <h2>Sources of this hub</h2>
+    <div class="row">
+      <label class="check"><input type="checkbox" [checked]="!hideOffline()" (change)="toggleHideOffline()">
+        Show the videos of drives that are offline ({{ offlineVideos() }} videos right now)</label>
+    </div>
+    <div class="row">
+      <button class="dbtn small" (click)="drives.checkNow()" title="Look at every source right now and correct the status shown here">Check connection now</button>
+      <span class="hint">A drive that is busy (scanning, making thumbnails) is never shown as offline just because it answers slowly.</span>
+    </div>
+    <table class="list">
+      <tr><th>Folder / drive</th><th>Status</th><th>Videos</th><th>Size</th><th>Monitor in background</th><th>Last change</th><th></th><th></th></tr>
+      @for (s of sources(); track s.idx) {
+        <tr>
+          <td class="path">{{ s.path }}</td>
+          <td><span class="badge" [class.on]="s.online" [class.off]="!s.online">{{ s.online ? 'connected' : 'offline' }}</span></td>
+          <td>{{ s.videos }}</td><td>{{ size(s.bytes) }}</td>
+          <td><label class="check"><input type="checkbox" [checked]="s.watch" (change)="drives.setMonitor(s.idx, !s.watch)"> {{ s.watch ? 'on' : 'off' }}</label></td>
+          <td>{{ ago(s.last) }}</td>
+          <td><button class="dbtn small" [disabled]="!s.online" (click)="drives.rescan(s.idx)">Rescan now</button></td>
+          <td><button class="dbtn small" [disabled]="!s.online" (click)="cleanup(s.idx)"
+                      title="Remove from the hub the videos whose files no longer exist (normal scans never remove videos when most of a folder seems to be missing)">
+                {{ confirmingCleanup() === s.idx ? 'Click again to confirm' : 'Remove missing…' }}</button></td>
+        </tr>
+      }
+    </table>
+    <div class="hint">Monitored drives re-attach automatically when you plug them in again, and the hub is updated. The hub itself is saved as usual.</div>
+  </section>
+
+  <section>
+    <h2>Monitoring options</h2>
+    <label>Safety re-scan of monitored drives every
+      <input type="number" min="0" style="width: 70px" [(ngModel)]="resyncDraft"> minutes (0 = off)
+    </label>
+    <div class="hint">Windows can drop file events on very busy drives; the re-scan catches anything missed.</div>
+
+    <label style="margin-top: 12px">Folders skipped on whole-drive sources (one name per line)
+      <textarea rows="8" [(ngModel)]="excludesDraft"></textarea>
+    </label>
+    <div class="row">
+      <button class="dbtn primary" (click)="saveOptions()">Save options</button>
+      <button class="dbtn" (click)="resetExcludes()">Reset to default list</button>
+    </div>
+    <div class="hint">Applies to the next scan of a drive. Folders whose name starts with <code>vha-</code> (hub data) are always skipped.</div>
+  </section>
+
+  <section>
+    <h2>Recent changes seen by the monitor</h2>
+    @if (!drives.syncLog().length) { <div class="hint">Nothing yet.</div> }
+    <ul class="log">
+      @for (e of drives.syncLog(); track e.at + '-' + e.inputSource) {
+        <li>{{ e.at | date:'HH:mm:ss' }} · source {{ e.inputSource }}:
+          @if (e.added) { <span class="ok">+{{ e.added }} new</span> }
+          @if (e.removed) { <span class="err">−{{ e.removed }} removed</span> }
+        </li>
+      }
+    </ul>
+  </section>
+</div>

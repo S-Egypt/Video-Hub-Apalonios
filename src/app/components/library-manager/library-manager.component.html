@@ -1,0 +1,23 @@
+<div class="lm" [class.dark]="darkMode()">
+  <div class="tabs">
+    <button class="close" (click)="closeManager.emit()" title="Close (Esc)">‹ Close</button>
+    <span class="title">Library manager</span>
+    @for (t of tabs; track t.key) {
+      <button [class.active]="ui.tab() === t.key" [class.busy]="t.key === 'activity' && act.runningCount() > 0" (click)="ui.tab.set(t.key)">{{ label(t) }}</button>
+    }
+    <span class="grow"></span>
+  </div>
+
+  <!-- every tab stays alive (hidden), so results / selections survive switching tabs -->
+  <div class="body">
+    <div class="pane" [hidden]="ui.tab() !== 'activity'"><app-activity /></div>
+    <div class="pane" [hidden]="ui.tab() !== 'duplicates'"><app-duplicates mode="duplicates" [appState]="appState()" [settingsButtons]="settingsButtons()" /></div>
+    <div class="pane" [hidden]="ui.tab() !== 'compare'"><app-compare [appState]="appState()" /></div>
+    <div class="pane" [hidden]="ui.tab() !== 'check'"><app-duplicates mode="check" [appState]="appState()" [settingsButtons]="settingsButtons()" /></div>
+    <div class="pane" [hidden]="ui.tab() !== 'folders'"><app-folders [appState]="appState()" /></div>
+    <div class="pane" [hidden]="ui.tab() !== 'drives'"><app-drives [appState]="appState()" [settingsButtons]="settingsButtons()" /></div>
+    <div class="pane" [hidden]="ui.tab() !== 'maintenance'"><app-duplicates mode="maintenance" [appState]="appState()" [settingsButtons]="settingsButtons()" /></div>
+  </div>
+
+  <app-folder-dialog />
+</div>

@@ -24,6 +24,17 @@ import type { DupMatch } from '../interfaces/duplicates.interface';
 
 let cancelled = false;
 let running = false;
+let pauseRequested = false;
+
+function waitWhilePaused(): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => { if (!pauseRequested || cancelled) { resolve(); return; } setTimeout(check, 150); };
+    check();
+  });
+}
+
+export function pauseCheck(): void { pauseRequested = true; send('check-paused', true); }
+export function resumeCheck(): void { pauseRequested = false; send('check-paused', false); }
 
 function send(channel: string, ...args: any[]): void {
   try { GLOBALS.angularApp.sender.send(channel, ...args); } catch (e) { /* window gone */ }
@@ -31,6 +42,7 @@ function send(channel: string, ...args: any[]): void {
 
 export function cancelCheck(): void {
   cancelled = true;
+  pauseRequested = false;
   setCancelFlag(true);
 }
 
@@ -73,10 +85,11 @@ export async function checkFiles(paths: string[], items: FpJobItem[], settings: 
   if (running) { return; }
   running = true;
   cancelled = false;
+  pauseRequested = false;
   setCancelFlag(false);
 
   const progress = (done: number, current: string, stage: CheckProgress['stage']) =>
-    send('check-progress', { done, total: paths.length, current, stage } as CheckProgress);
+    send('check-progress', { done, total: paths.length, current, stage, paused: pauseRequested } as CheckProgress);
 
   try {
     progress(0, '', 'preparing');
@@ -113,6 +126,7 @@ export async function checkFiles(paths: string[], items: FpJobItem[], settings: 
     // ---- every picked file
     for (let n = 0; n < paths.length; n++) {
       if (cancelled) { break; }
+      if (pauseRequested) { await waitWhilePaused(); if (cancelled) { break; } }
       const file = paths[n];
       const result: CheckResult = {
         path: file, fileName: path.basename(file), size: 0, duration: 0, width: 0, height: 0,

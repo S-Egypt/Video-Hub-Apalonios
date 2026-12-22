@@ -17,6 +17,8 @@ export interface Task {
   counters: { label: string, value: number }[];
   stop?: string;               // name of the thing that stops this task (handled by the screen)
   note?: string;
+  paused?: boolean;            // the job is paused (it finishes the file it is working on)
+  pausable?: string;           // name of the IPC channel pair used to pause / resume this task
 }
 
 export interface HistoryEntry { title: string; summary: string; startedAt: number; finishedAt: number; state: TaskState; }
@@ -68,12 +70,12 @@ export class ActivityService {
       this.warnings.update(list => [...list.filter(x => x.inputSource !== w.inputSource), { ...w, at: Date.now() }]);
     });
 
-    on('import-progress-update', (current: number, total: number, stage: string) => {
+    on('import-progress-update', (current: number, total: number, stage: string, fileName?: string) => {
       if (stage === 'importingMeta') {
-        this.progress('import-meta', 'Import: reading video details', current, total, '', { stop: 'import' });
+        this.progress('import-meta', 'Import: reading video details', current, total, fileName || '', { stop: 'import', pausable: 'import' });
       } else if (stage === 'importingScreenshots') {
         this.finish('import-meta', 'done', `${total} videos read`);
-        this.progress('import-thumbs', 'Import: creating thumbnails and storyboards', current, total, '', { stop: 'import' });
+        this.progress('import-thumbs', 'Import: creating thumbnails and storyboards', current, total, fileName || '', { stop: 'import', pausable: 'import' });
       } else if (stage === 'done') {
         this.finish('import-meta', 'done', 'finished');
         this.finish('import-thumbs', 'done', 'finished');
@@ -81,9 +83,10 @@ export class ActivityService {
     });
 
     // ---- pictures / clips
-    on('thumbs-progress', (p: { done: number, total: number, created: number, offline: number, failed: number, current: string }) => {
+    on('thumbs-progress', (p: { done: number, total: number, created: number, offline: number, failed: number, current: string, paused?: boolean }) => {
       this.progress('thumbs', 'Creating thumbnails, storyboards and clips', p.done, p.total, p.current, {
-        stop: 'thumbs', counters: [{ label: 'completed', value: p.created }, { label: 'failed', value: p.failed }, { label: 'offline', value: p.offline }],
+        stop: 'thumbs', pausable: 'thumbs', paused: p.paused,
+        counters: [{ label: 'completed', value: p.created }, { label: 'failed', value: p.failed }, { label: 'offline', value: p.offline }],
       });
     });
     on('thumbs-finished', (r: { cancelled: boolean, created: number, failures: any[] }) => {
@@ -92,36 +95,40 @@ export class ActivityService {
     });
 
     // ---- fingerprints
-    on('fp-progress', (p: { done: number, total: number, skippedOffline: number, failed: number, current: string }) => {
+    on('fp-progress', (p: { done: number, total: number, skippedOffline: number, failed: number, current: string, paused?: boolean }) => {
       this.progress('fingerprints', 'Indexing duplicate fingerprints', p.done, p.total, p.current, {
-        stop: 'fingerprints', counters: [{ label: 'skipped (offline)', value: p.skippedOffline }, { label: 'failed', value: p.failed }],
+        stop: 'fingerprints', pausable: 'fingerprints', paused: p.paused,
+        counters: [{ label: 'skipped (offline)', value: p.skippedOffline }, { label: 'failed', value: p.failed }],
       });
     });
     on('fp-finished', (r: { cancelled: boolean }) => { this.finish('fingerprints', r && r.cancelled ? 'stopped' : 'done', r && r.cancelled ? 'stopped' : 'finished'); });
 
     // ---- media info
-    on('mediainfo-progress', (p: { done: number, total: number, offline: number, failed: number }) => {
-      this.progress('mediainfo', 'Reading media info (audio, codecs)', p.done, p.total, '', {
-        stop: 'mediainfo', counters: [{ label: 'offline', value: p.offline }, { label: 'unreadable', value: p.failed }],
+    on('mediainfo-progress', (p: { done: number, total: number, offline: number, failed: number, current?: string, paused?: boolean }) => {
+      this.progress('mediainfo', 'Reading media info (audio, codecs)', p.done, p.total, p.current || '', {
+        stop: 'mediainfo', pausable: 'mediainfo', paused: p.paused,
+        counters: [{ label: 'offline', value: p.offline }, { label: 'unreadable', value: p.failed }],
       });
     });
     on('mediainfo-finished', (r: { cancelled: boolean }) => { this.finish('mediainfo', r && r.cancelled ? 'stopped' : 'done', r && r.cancelled ? 'stopped' : 'finished'); });
 
     // ---- duplicate search
-    on('dup-progress', (p: { stage: string, done: number, total: number }) => {
+    on('dup-progress', (p: { stage: string, done: number, total: number, paused?: boolean }) => {
       if (p.stage === 'done') { return; }
       const label = p.stage === 'loading' ? 'reading fingerprints' : p.stage === 'indexing' ? 'building the index' : 'comparing videos';
-      this.progress('dupsearch', 'Duplicate search: ' + label, p.done, p.total, '', { stop: 'dupsearch' });
+      this.progress('dupsearch', 'Duplicate search: ' + label, p.done, p.total, '', { stop: 'dupsearch', pausable: 'dupsearch', paused: p.paused });
     });
+    on('dup-paused', (paused: boolean) => { this.markPaused('dupsearch', paused); });
     on('dup-results', (r: { groups: any[], seconds: number }) => { this.finish('dupsearch', 'done', `${r.groups.length} groups found in ${Math.round(r.seconds)} s`); });
     on('dup-cancelled', () => { this.finish('dupsearch', 'stopped', 'cancelled'); });
     on('dup-error', (m: string) => { this.finish('dupsearch', 'problem', String(m)); });
 
     // ---- checking new files
-    on('check-progress', (p: { done: number, total: number, current: string, stage: string }) => {
+    on('check-progress', (p: { done: number, total: number, current: string, stage: string, paused?: boolean }) => {
       const label = p.stage === 'preparing' ? 'loading the library' : p.stage === 'reading' ? 'reading file' : p.stage === 'fingerprinting' ? 'sampling frames' : 'comparing';
-      this.progress('check', 'Checking new files: ' + label, p.done, p.total, p.current, { stop: 'check' });
+      this.progress('check', 'Checking new files: ' + label, p.done, p.total, p.current, { stop: 'check', pausable: 'check', paused: p.paused });
     });
+    on('check-paused', (paused: boolean) => { this.markPaused('check', paused); });
     on('check-finished', (r: { cancelled: boolean }) => { this.finish('check', r && r.cancelled ? 'stopped' : 'done', r && r.cancelled ? 'stopped' : 'finished'); });
     on('check-error', (m: string) => { this.finish('check', 'problem', String(m)); });
 
@@ -158,6 +165,29 @@ export class ActivityService {
 
   dismissWarning(idx: number): void { this.warnings.update(list => list.filter(w => w.inputSource !== idx)); }
 
+  /** remember / clear the paused state of a task (set from the progress events of the node side) */
+  markPaused(key: string, paused: boolean): void {
+    this.tasks.update(all => {
+      const t = all[key];
+      return t ? { ...all, [key]: { ...t, paused } } : all;
+    });
+  }
+
+  /** pause a running job (the IPC channel pair is stored on the task) */
+  pause(key: string): void {
+    const t = this.tasks()[key];
+    if (!t || !t.pausable) { return; }
+    (window as any).myElectron.sendToMain(t.pausable + '-pause');
+    this.markPaused(key, true);
+  }
+
+  resume(key: string): void {
+    const t = this.tasks()[key];
+    if (!t || !t.pausable) { return; }
+    (window as any).myElectron.sendToMain(t.pausable + '-resume');
+    this.markPaused(key, false);
+  }
+
   private log(text: string, kind: FeedEntry['kind']): void {
     this.feed.update(list => [{ at: Date.now(), text, kind }, ...list].slice(0, 80));
   }
@@ -190,7 +220,9 @@ export class ActivityService {
   private progress(key: string, title: string, done: number, total: number, current: string, extra: Partial<Task>): void {
     const existing = this.tasks()[key];
     if (!existing || existing.state !== 'running') { this.begin(key, title, {}); }
-    this.tasks.update(t => ({ ...t, [key]: { ...t[key], title, done, total, current, indeterminate: !(total > 0), ...extra } }));
+    // keep the paused state that was reported by the node side when the event does not carry it
+    const keepPaused = this.tasks()[key] ? this.tasks()[key].paused : undefined;
+    this.tasks.update(t => ({ ...t, [key]: { ...t[key], title, done, total, current, indeterminate: !(total > 0), paused: keepPaused, ...extra } }));
   }
 
   private finish(key: string, state: TaskState, summary: string): void {

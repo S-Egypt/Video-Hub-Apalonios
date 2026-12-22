@@ -547,9 +547,10 @@ export function extractMetadataAsync(
  * @param current number
  * @param total number
  * @param stage ImportStage
+ * @param fileName the file that is being read right now (shown in the progress bars)
  */
-export function sendCurrentProgress(current: number, total: number, stage: ImportStage): void {
-  GLOBALS.angularApp.sender.send('import-progress-update', current, total, stage);
+export function sendCurrentProgress(current: number, total: number, stage: ImportStage, fileName?: string): void {
+  GLOBALS.angularApp.sender.send('import-progress-update', current, total, stage, fileName || '');
   if (stage !== 'done') {
     GLOBALS.winRef.setProgressBar(current / total);
   } else {

@@ -43,6 +43,13 @@
     [darkMode]="settingsButtons['darkMode'].toggled"
     @donutAppear
    />
+  @if (currentImportFile) {
+    <div
+      class="import-current-file"
+      [class.import-current-file-dark]="settingsButtons['darkMode'].toggled"
+      [title]="currentImportFile"
+    >{{ currentImportFile }}</div>
+  }
 }
 
 <!-- OVERLAY to cancel out right click modal -->
@@ -336,6 +343,7 @@
 
     <div
       class="all-settings"
+      [style.--tb-icon-size]="toolbarIconScale"
       [ngClass]="{
         'all-settings-dark-mode': settingsButtons['darkMode'].toggled,
         'all-settings-flat-icons': settingsButtons['flatIcons'].toggled
@@ -349,6 +357,20 @@
         [settingsButtonsGroups]="settingsButtonsGroups"
         [settingsButtons]="settingsButtons"
        />
+
+      <!-- TOOLBAR ICON SIZE (independent of the main UI size) -->
+      <div class="toolbar-size">
+        <button
+          class="toolbar-size-btn"
+          (click)="decreaseToolbarIcons()"
+          title="Smaller toolbar icons"
+        >−</button>
+        <button
+          class="toolbar-size-btn"
+          (click)="increaseToolbarIcons()"
+          title="Larger toolbar icons"
+        >+</button>
+      </div>
 
       <!-- GEAR BUTTON -->
       <div
@@ -786,6 +808,46 @@
         [vhaFileHistory]="vhaFileHistory"
        />
 
+      <!-- SELECTION: move / copy / delete the checked files -->
+      @if (settingsButtons['showCheckboxes'].toggled || bulk.selectedCount() > 0) {
+        <div class="selection-panel" [class.selection-panel-dark]="settingsButtons['darkMode'].toggled">
+          <div class="selection-head">
+            <b>{{ bulk.selectedCount() }}</b> selected
+            <span class="grow"></span>
+            @if (bulk.selectedCount()) {
+              <button class="dbtn tiny" (click)="bulk.clear()" title="Clear the selection">✕</button>
+            } @else {
+              <button class="dbtn tiny" (click)="bulk.selectAllVisible()">All</button>
+            }
+          </div>
+
+          @if (bulk.selectedCount()) {
+            <div class="selection-buttons">
+              <button class="dbtn tiny" (click)="bulk.moveSelected()" title="Move the checked files to another folder">📁 Move…</button>
+              <button class="dbtn tiny" (click)="bulk.copySelected()" title="Copy the checked files to another folder">⎘ Copy…</button>
+              <button class="dbtn tiny danger" (click)="deleteSelected()">
+                {{ deleteArmed ? 'Click again: Recycle' : '🗑 Delete' }}
+              </button>
+            </div>
+          }
+
+          @if (bulk.message()) {
+            <div class="selection-message">
+              {{ bulk.message() }} <a (click)="bulk.message.set('')">dismiss</a>
+            </div>
+          }
+        </div>
+      }
+
+      <!-- always available: open the library manager -->
+      <button
+        class="dbtn tiny sidebar-library-manager"
+        (click)="libraryUi.show()"
+        title="{{ 'BUTTONS.libraryManagerMoreInfo' | translate }}"
+      >
+        ⚙ {{ 'BUTTONS.libraryManagerHint' | translate }}
+      </button>
+
     </div> <!-- closing the SIDEBAR -->
 
     <!-- ============================================== -->
@@ -962,6 +1024,7 @@
           [largerFont]="settingsButtons['fontSizeLarger'].toggled"
           [returnToFirstScreenshot]="settingsButtons['returnToFirstScreenshot'].toggled"
           [showMeta]="settingsButtons['showMoreInfo'].toggled"
+          [showCheckboxes]="settingsButtons['showCheckboxes'].toggled"
           [thumbAutoAdvance]="settingsButtons['thumbAutoAdvance'].toggled"
 
           style="display: inline-block"
@@ -1390,6 +1453,7 @@
         [largerFont]="settingsButtons['fontSizeLarger'].toggled"
         [returnToFirstScreenshot]="settingsButtons['returnToFirstScreenshot'].toggled"
         [showMeta]="false"
+        [showCheckboxes]="settingsButtons['showCheckboxes'].toggled"
        />
 
       <app-meta-item
@@ -1437,6 +1501,9 @@
     (closeManager)="libraryUi.close()"
   />
 }
+
+<!-- MOVE / COPY DIALOG (IrfanView style) -->
+<app-file-ops-dialog />
 
 <!-- WIZARD -->
 @if (wizard.showWizard) {

@@ -7,7 +7,8 @@ import type { ImageElement } from '../../../interfaces/final-object.interface';
 import type { SamplingSettings } from '../../../interfaces/folder-extract';
 import type {
   CheckProgress, CheckResult, CheckSettings, DupGroup, DupProgress, DupSettings, DupSummary, FpJobItem, FpProgress,
-  FpSettings, MediaInfoProgress, MediaInfoResult, ThumbFailure, ThumbJobItem, ThumbProgress, ThumbScan
+  FpSettings, MediaInfoProgress, MediaInfoResult, MultiIndexGroup, MultiIndexReport, ThumbFailure, ThumbJobItem,
+  ThumbProgress, ThumbScan
 } from '../../../interfaces/duplicates.interface';
 
 export interface DupOptions extends DupSettings, FpSettings {
@@ -42,6 +43,8 @@ export class DuplicatesService {
   fpRunning = signal(false);
   fpProgress = signal<FpProgress>({ done: 0, total: 0, skippedOffline: 0, failed: 0, current: '' });
   fpIndexedCount = signal(0);
+  /** the named fingerprint copies (each folder can use one of them with its own sampling parameters) */
+  fpSets = signal<string[]>([]);
 
   // duplicate search
   dupRunning = signal(false);
@@ -69,6 +72,10 @@ export class DuplicatesService {
   checkInfo = signal<{ indexed: number, libraryTotal: number } | null>(null);
   checkError = signal('');
 
+  // files indexed more than once (the same file, several hub entries)
+  multiIndexRunning = signal(false);
+  multiIndexReport = signal<MultiIndexReport | null>(null);
+
   /** bumped whenever a file is deleted so views re-filter */
   deletedTick = signal(0);
   catalogMessage = signal('');
@@ -84,6 +91,7 @@ export class DuplicatesService {
     on('fp-progress', (p: FpProgress) => { this.fpProgress.set(p); });
     on('fp-finished', () => { this.fpRunning.set(false); this.refreshStats(); });
     on('fp-stats', (n: number) => { this.fpIndexedCount.set(n); });
+    on('fp-sets', (sets: string[]) => { this.fpSets.set(sets || []); });
 
     on('dup-progress', (p: DupProgress) => { this.dupProgress.set(p); });
     on('dup-results', (s: DupSummary) => { this.summary.set(s); this.dupRunning.set(false); });
@@ -123,6 +131,8 @@ export class DuplicatesService {
     });
     on('check-error', (msg: string) => { this.checkError.set(msg); this.checkRunning.set(false); });
 
+    on('multi-index-result', (r: MultiIndexReport) => { this.multiIndexReport.set(r); this.multiIndexRunning.set(false); });
+
     on('file-deleted', () => { this.deletedTick.update(v => v + 1); });
     on('catalog-exported', (r: string) => { this.catalogMessage.set(r); });
 
@@ -158,12 +168,20 @@ export class DuplicatesService {
     return {
       idx: e.index, hash: e.hash, inputSource: e.inputSource,
       partialPath: e.partialPath, fileName: e.fileName, duration: e.duration, fileSize: e.fileSize,
+      profile: this.profileFor(e.inputSource),
     };
   }
 
   refreshStats(): void {
-    const hashes = this.liveElements().map(e => e.hash);
-    (window as any).myElectron.sendToMain('fp-get-stats', hashes);
+    const items = this.liveElements().map(e => ({ hash: e.hash, profile: this.profileFor(e.inputSource) }));
+    (window as any).myElectron.sendToMain('fp-get-stats', items);
+    (window as any).myElectron.sendToMain('fp-list-sets');
+  }
+
+  /** the fingerprint copy this folder stores its fingerprints in ('' = the main set) */
+  profileFor(inputSource: number): string {
+    const f = this.sourceFolderService.selectedSourceFolder[inputSource];
+    return (f && f.extract && f.extract.fpVariant) || '';
   }
 
   /** the fingerprint sampling that applies to a folder: its own choice, otherwise the global one */
@@ -209,6 +227,9 @@ export class DuplicatesService {
     this.fpRunning.set(false);
   }
 
+  pauseIndexing(): void { (window as any).myElectron.sendToMain('fp-pause'); }
+  resumeIndexing(): void { (window as any).myElectron.sendToMain('fp-resume'); }
+
   startSearch(): void {
     const o = this.options();
     const items = this.liveElements().map(e => this.toItem(e));
@@ -226,6 +247,9 @@ export class DuplicatesService {
   cancelSearch(): void {
     (window as any).myElectron.sendToMain('dup-cancel');
   }
+
+  pauseSearch(): void { (window as any).myElectron.sendToMain('dup-pause'); }
+  resumeSearch(): void { (window as any).myElectron.sendToMain('dup-resume'); }
 
   // ---------------------------------------------------------------- thumbnails & storyboards
 
@@ -253,6 +277,9 @@ export class DuplicatesService {
     this.thumbRunning.set(false);
   }
 
+  pauseThumbs(): void { (window as any).myElectron.sendToMain('thumbs-pause'); }
+  resumeThumbs(): void { (window as any).myElectron.sendToMain('thumbs-resume'); }
+
   // ---------------------------------------------------------------- media info
 
   startMediaInfo(all: boolean): void {
@@ -268,6 +295,9 @@ export class DuplicatesService {
     (window as any).myElectron.sendToMain('mediainfo-cancel');
     this.mediaRunning.set(false);
   }
+
+  pauseMediaInfo(): void { (window as any).myElectron.sendToMain('mediainfo-pause'); }
+  resumeMediaInfo(): void { (window as any).myElectron.sendToMain('mediainfo-resume'); }
 
   // ---------------------------------------------------------------- check new files
 
@@ -303,6 +333,40 @@ export class DuplicatesService {
 
   cancelCheck(): void {
     (window as any).myElectron.sendToMain('check-cancel');
+  }
+
+  pauseCheck(): void { (window as any).myElectron.sendToMain('check-pause'); }
+  resumeCheck(): void { (window as any).myElectron.sendToMain('check-resume'); }
+
+  // ---------------------------------------------------------------- files indexed more than once
+
+  checkMultiIndexed(): void {
+    this.multiIndexRunning.set(true);
+    const items = this.imageElementService.imageElements
+      .filter(e => !e.deleted)
+      .map(e => ({
+        idx: e.index, inputSource: e.inputSource, partialPath: e.partialPath,
+        fileName: e.fileName, hash: e.hash, fileSize: e.fileSize,
+      }));
+    (window as any).myElectron.sendToMain('multi-index-check', items);
+  }
+
+  /**
+   * Remove the extra hub entries of one group: the first entry stays, the others are marked deleted
+   * (the video file on disk is not touched; it is simply indexed once from now on)
+   */
+  removeExtraEntries(group: MultiIndexGroup): number {
+    let removed = 0;
+    group.members.slice(1).forEach((m) => {
+      const e = this.imageElementService.imageElements[m.idx];
+      if (e && !e.deleted) { e.deleted = true; e.selected = false; removed++; }
+    });
+    if (removed) {
+      this.imageElementService.finalArrayNeedsSaving = true;
+      this.deletedTick.update(v => v + 1);
+      this.multiIndexReport.update(r => r ? { ...r, groups: r.groups.filter(g => g !== group), extraEntries: r.extraEntries - removed } : r);
+    }
+    return removed;
   }
 
   // ------------------------------------------------------------------------------------------

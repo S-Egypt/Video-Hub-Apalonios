@@ -10,7 +10,7 @@ import { bitrateText, normPath } from '../views/table/table-columns';
 import { SAMPLING_INTERVALS, planSampling } from '../../../../interfaces/folder-extract';
 
 import type { ImageElement } from '../../../../interfaces/final-object.interface';
-import type { CheckMatch, CheckRelation, CheckResult, DupGroup, DupMatch } from '../../../../interfaces/duplicates.interface';
+import type { CheckMatch, CheckRelation, CheckResult, DupGroup, DupMatch, MultiIndexGroup } from '../../../../interfaces/duplicates.interface';
 
 const PAGE_SIZE = 15; // only a handful of groups are rendered at a time => low renderer memory
 
@@ -439,6 +439,20 @@ export class DuplicatesComponent {
 
   mediaInfoDone(): number {
     return this.imageElementService.imageElements.filter(e => !e.deleted && e.mediaInfoChecked).length;
+  }
+
+  // ---------------------------------------------------------------- files indexed more than once
+
+  removeExtras(g: MultiIndexGroup): void {
+    const n = this.dup.removeExtraEntries(g);
+    if (n) { this.bulk.message.set(`${n} extra hub entr${n === 1 ? 'y' : 'ies'} removed – the video file is untouched.`); }
+  }
+
+  removeAllExtras(): void {
+    const groups = (this.dup.multiIndexReport() ? this.dup.multiIndexReport()!.groups : []).slice();
+    let n = 0;
+    groups.forEach((g) => { n += this.dup.removeExtraEntries(g); });
+    if (n) { this.bulk.message.set(`${n} extra hub entries removed – the video files are untouched.`); }
   }
 
   // ---------------------------------------------------------------- opening videos / player

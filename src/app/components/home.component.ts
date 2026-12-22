@@ -170,6 +170,8 @@ export class HomeComponent implements OnInit, AfterViewInit {
   // ------------------------------------------------------------------------
 
   extractionPercent = 1;
+  /** the file that is being imported / extracted right now (shown with the progress donut) */
+  currentImportFile = '';
   importStage: ImportStage = 'done';
   progressString = '';
 
@@ -723,7 +725,8 @@ export class HomeComponent implements OnInit, AfterViewInit {
     (window as any).myElectron.receiveFromMain('import-progress-update', (
       current: number,
       total: number,
-      stage: ImportStage
+      stage: ImportStage,
+      fileName?: string
     ) => {
 
       this.importStage = stage;
@@ -748,6 +751,8 @@ export class HomeComponent implements OnInit, AfterViewInit {
       const percentProgress: number = Math.round(100 * current / total);
       this.progressString = 'loading - ' + percentProgress + '%';
       this.extractionPercent = percentProgress;
+      // the file that is being worked on right now, shown under the progress donut
+      this.currentImportFile = stage === 'done' ? '' : (fileName || '');
 
       this.cd.detectChanges(); // seems needed to update the donut
     });
@@ -1871,6 +1876,47 @@ export class HomeComponent implements OnInit, AfterViewInit {
     this.currentImgsPerRow++;
     this.computePreviewWidth();
     this.virtualScroller().invalidateAllCachedMeasurements();
+  }
+
+  // ==========================================================================================
+  // Toolbar icon size (independent of the gallery / preview size)
+  // ==========================================================================================
+
+  toolbarIconScale = this.loadToolbarIconScale();
+
+  private loadToolbarIconScale(): number {
+    try {
+      const v = parseFloat(localStorage.getItem('vha-toolbar-icon-scale') || '1');
+      return isFinite(v) ? Math.min(1.6, Math.max(0.7, v)) : 1;
+    } catch (e) { return 1; }
+  }
+
+  private saveToolbarIconScale(): void {
+    try { localStorage.setItem('vha-toolbar-icon-scale', String(this.toolbarIconScale)); } catch (e) { /* ignore */ }
+  }
+
+  increaseToolbarIcons(): void {
+    this.toolbarIconScale = Math.min(1.6, Math.round((this.toolbarIconScale + 0.1) * 10) / 10);
+    this.saveToolbarIconScale();
+  }
+
+  decreaseToolbarIcons(): void {
+    this.toolbarIconScale = Math.max(0.7, Math.round((this.toolbarIconScale - 0.1) * 10) / 10);
+    this.saveToolbarIconScale();
+  }
+
+  // ==========================================================================================
+  // Selection panel (checkboxes over the thumbnails)
+  // ==========================================================================================
+
+  deleteArmed = false;
+
+  /** first click arms the button, second click sends the checked videos to the Recycle Bin */
+  deleteSelected(): void {
+    if (!this.deleteArmed) { this.deleteArmed = true; return; }
+    this.deleteArmed = false;
+    const n = this.bulk.recycle();
+    this.bulk.message.set(`${n} video${n === 1 ? '' : 's'} moved to the Recycle Bin.`);
   }
 
   /**

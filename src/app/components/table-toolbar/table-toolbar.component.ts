@@ -75,9 +75,8 @@ export class TableToolbarComponent {
 
   compare(): void {
     const sel = this.bulk.selected();
-    if (sel.length === 2) {
-      this.library.openCompare({ kind: 'element', idx: sel[0].index }, { kind: 'element', idx: sel[1].index }, 0);
-    }
+    if (sel.length < 2) { return; }
+    this.library.openCompareMany(sel.map(e => ({ kind: 'element', idx: e.index })));
   }
 
   showInFolder(): void {

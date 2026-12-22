@@ -19,10 +19,16 @@
     @if (!running().length && !bulk.moveState()) { <div class="hint">Nothing is running.</div> }
 
     @for (t of running(); track t.key) {
-      <div class="task">
+      <div class="task" [class.paused]="t.paused">
         <div class="head">
           <b>{{ t.title }}</b>
+          @if (t.paused) { <span class="badge paused">paused</span> }
           <span class="grow"></span>
+          @if (t.pausable) {
+            <button class="dbtn small" (click)="t.paused ? act.resume(t.key) : act.pause(t.key)">
+              {{ t.paused ? 'Resume' : 'Pause' }}
+            </button>
+          }
           @if (t.stop) { <button class="dbtn small" (click)="stop(t)">Stop</button> }
         </div>
         <div class="bar" [class.indeterminate]="t.indeterminate"><div class="fill" [style.width.%]="t.indeterminate ? 30 : percent(t)"></div></div>

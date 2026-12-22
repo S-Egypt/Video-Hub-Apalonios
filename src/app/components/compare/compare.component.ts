@@ -16,7 +16,10 @@ interface CmpInfo {
   element?: ImageElement;
 }
 
-interface CmpRow { label: string; left: string; right: string; better: 'left' | 'right' | ''; }
+interface CmpRow { label: string; values: string[]; better: number; }   // better = index of the best value (-1 = none)
+
+const MAX_COMPARE = 4;
+const LETTERS = ['A', 'B', 'C', 'D'];
 
 @Component({
   standalone: false,
@@ -32,43 +35,71 @@ export class CompareComponent {
   t = signal(0);
   blend = signal(50);
   swipe = signal(50);
-  frames = signal<{ a: string | null, b: string | null }>({ a: null, b: null });
+  frames = signal<(string | null)[]>([]);
   loading = signal(false);
-  confirm = signal<'' | 'left' | 'right'>('');
+  confirm = signal(-1);
+
+  /** synchronized zoom of all frames (all frames share zoom and pan) */
+  zoom = signal(1);
+  pan = signal({ x: 0, y: 0 });
+  private dragging = false;
 
   private reqId = 0;
   private timer: any = null;
 
-  left = computed(() => this.info(this.ui.compareLeft()));
-  right = computed(() => this.info(this.ui.compareRight()));
+  sources = computed(() => this.ui.compareSources());
 
-  /** range of times in the LEFT video where both videos have a frame */
+  infos = computed<(CmpInfo | null)[]>(() => {
+    const list = this.sources();
+    const out: (CmpInfo | null)[] = [];
+    for (let i = 0; i < MAX_COMPARE; i++) { out.push(i < list.length ? this.info(list[i]) : null); }
+    return out;
+  });
+
+  live = computed(() => this.infos().filter((i): i is CmpInfo => !!i));
+
+  /** range of times where every video has a frame (relative to video A) */
   range = computed(() => {
-    const l = this.left(), r = this.right();
-    if (!l || !r) { return { min: 0, max: 0 }; }
-    const off = this.ui.compareOffset();
-    const min = Math.max(0, -off);
-    const max = Math.max(min, Math.floor(Math.min(l.duration, r.duration - off) - 1));
-    return { min, max };
+    const list = this.live();
+    if (!list.length) { return { min: 0, max: 0 }; }
+    const offsets = this.ui.compareOffsets();
+    let max = Infinity;
+    list.forEach((l, i) => {
+      const off = offsets[i] || 0;
+      max = Math.min(max, Math.floor(l.duration - off - 1));
+    });
+    return { min: 0, max: Math.max(0, isFinite(max) ? max : 0) };
   });
 
   rows = computed<CmpRow[]>(() => {
-    const l = this.left(), r = this.right();
-    if (!l || !r) { return []; }
-    const num = (a: number, b: number, higherIsBetter = true): 'left' | 'right' | '' =>
-      a === b || !a || !b ? '' : ((a > b) === higherIsBetter ? 'left' : 'right');
+    const list = this.live();
+    if (list.length < 2) { return []; }
+    const betterIdx = (raws: number[], higherIsBetter = true): number => {
+      let best = -1;
+      raws.forEach((v, i) => { if (v > 0 && (best === -1 || (v > raws[best]) === higherIsBetter)) { best = i; } });
+      return best;
+    };
     const aud = (x: CmpInfo) => x.audioCodec ? x.audioCodec + (x.audioBitrate ? ' ' + x.audioBitrate + ' kb/s' : '') : (x.element ? 'no audio / unknown' : '–');
-    return [
-      { label: 'Resolution', left: l.width + '×' + l.height, right: r.width + '×' + r.height, better: num(l.width * l.height, r.width * r.height) },
-      { label: 'Duration', left: timeText(l.duration), right: timeText(r.duration), better: num(Math.round(l.duration), Math.round(r.duration)) },
-      { label: 'File size', left: sizeText(l.size), right: sizeText(r.size), better: '' },
-      { label: 'Bitrate', left: l.bitrate ? l.bitrate.toFixed(2) + ' Mb/s' : '–', right: r.bitrate ? r.bitrate.toFixed(2) + ' Mb/s' : '–', better: num(l.bitrate, r.bitrate) },
-      { label: 'Frame rate', left: l.fps ? l.fps + ' fps' : '–', right: r.fps ? r.fps + ' fps' : '–', better: num(l.fps, r.fps) },
-      { label: 'Video codec', left: l.videoCodec || '–', right: r.videoCodec || '–', better: '' },
-      { label: 'Audio', left: aud(l), right: aud(r), better: num(l.audioBitrate, r.audioBitrate) },
-      { label: 'Container', left: l.ext, right: r.ext, better: '' },
-      { label: 'Modified', left: dateText(l.mtime) || '–', right: dateText(r.mtime) || '–', better: '' },
+
+    const rows: CmpRow[] = [
+      { label: 'Resolution', values: list.map(l => l.width + '×' + l.height), better: betterIdx(list.map(l => l.width * l.height)) },
+      { label: 'Duration', values: list.map(l => timeText(l.duration)), better: betterIdx(list.map(l => Math.round(l.duration))) },
+      { label: 'File size', values: list.map(l => sizeText(l.size)), better: -1 },
+      { label: 'Bitrate', values: list.map(l => l.bitrate ? l.bitrate.toFixed(2) + ' Mb/s' : '–'), better: betterIdx(list.map(l => l.bitrate)) },
+      { label: 'Frame rate', values: list.map(l => l.fps ? l.fps + ' fps' : '–'), better: betterIdx(list.map(l => l.fps)) },
+      { label: 'Video codec', values: list.map(l => l.videoCodec || '–'), better: -1 },
+      { label: 'Audio', values: list.map(aud), better: betterIdx(list.map(l => l.audioBitrate)) },
+      { label: 'Container', values: list.map(l => l.ext), better: -1 },
+      { label: 'Modified', values: list.map(l => dateText(l.mtime) || '–'), better: -1 },
     ];
+    return rows;
+  });
+
+  /** the same transform for every frame: zooming in zooms all of them together */
+  frameTransform = computed(() => {
+    const z = this.zoom();
+    const p = this.pan();
+    return `translate(${p.x}px, ${p.y}px) scale(${z})`;
   });
 
   constructor(
@@ -78,21 +109,23 @@ export class CompareComponent {
     private filePathService: FilePathService,
     private zone: NgZone,
   ) {
-    (window as any).myElectron.receiveFromMain('compare-frames-result', (res: { id: number, a: string | null, b: string | null }) =>
+    (window as any).myElectron.receiveFromMain('compare-frames-result', (res: { id: number, frames: (string | null)[] }) =>
       this.zone.run(() => {
         if (res.id !== this.reqId) { return; }
-        this.frames.set({ a: res.a, b: res.b });
+        this.frames.set(res.frames || []);
         this.loading.set(false);
       }));
 
-    // new pair => jump to the middle of the shared range and grab frames
+    // new set of videos => jump to the middle of the shared range and grab frames
     effect(() => {
-      this.ui.compareLeft(); this.ui.compareRight(); this.ui.compareOffset();
+      this.ui.compareSources(); this.ui.compareOffsets();
       untracked(() => {
         const { min, max } = this.range();
         this.t.set(Math.round((min + max) / 2));
-        this.confirm.set('');
-        this.frames.set({ a: null, b: null });
+        this.confirm.set(-1);
+        this.zoom.set(1);
+        this.pan.set({ x: 0, y: 0 });
+        this.frames.set([]);
         this.requestFrames(0);
       });
     });
@@ -100,7 +133,7 @@ export class CompareComponent {
 
   // ---------------------------------------------------------------------------------------------------------------------
 
-  private info(src: CompareSource | null): CmpInfo | null {
+  private info(src: CompareSource): CmpInfo | null {
     if (!src) { return null; }
     if (src.kind === 'file') {
       const dot = src.name.lastIndexOf('.');
@@ -124,21 +157,24 @@ export class CompareComponent {
     };
   }
 
+  letter(i: number): string { return LETTERS[i] || String(i + 1); }
+
   canGrab(): boolean {
-    const l = this.left(), r = this.right();
-    return !!l && !!r && l.online && r.online;
+    const list = this.live();
+    return list.length > 0 && list.every(l => l.online);
   }
 
   requestFrames(delay: number = 250): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      const l = this.left(), r = this.right();
-      if (!l || !r || !l.online || !r.online) { return; }
+      const list = this.live();
+      if (!list.length || !list.every(l => l.online)) { return; }
       this.loading.set(true);
       const id = ++this.reqId;
       const t = this.t();
+      const offsets = this.ui.compareOffsets();
       (window as any).myElectron.sendToMain('compare-frames', {
-        id, a: { path: l.path, t }, b: { path: r.path, t: t + this.ui.compareOffset() }, height: 540,
+        id, items: list.map((l, i) => ({ path: l.path, t: t + (offsets[i] || 0) })), height: 540,
       });
     }, delay);
   }
@@ -151,40 +187,78 @@ export class CompareComponent {
     this.requestFrames(120);
   }
 
-  onOffset(v: number): void { this.ui.compareOffset.set(+v || 0); }
+  onOffset(i: number, v: number): void { this.ui.setCompareOffset(i, v); }
 
   time(sec: number): string { return timeText(sec); }
 
+  offsetOf(i: number): number { return this.ui.compareOffsets()[i] || 0; }
+
   swap(): void {
-    const l = this.ui.compareLeft(), r = this.ui.compareRight();
-    this.ui.compareLeft.set(r);
-    this.ui.compareRight.set(l);
-    this.ui.compareOffset.set(-this.ui.compareOffset());
+    const list = this.sources().slice();
+    if (list.length < 2) { return; }
+    const offsets = this.ui.compareOffsets().slice();
+    [list[0], list[1]] = [list[1], list[0]];
+    const off0 = offsets[0] || 0;
+    offsets[0] = offsets[1] || 0;
+    offsets[1] = off0;
+    this.ui.compareSources.set(list);
+    this.ui.compareOffsets.set(offsets);
   }
+
+  // ---- synchronized zoom ------------------------------------------------------------------------------------------
+
+  zoomBy(factor: number): void {
+    this.zoom.set(Math.min(6, Math.max(1, Math.round(this.zoom() * factor * 100) / 100)));
+    if (this.zoom() === 1) { this.pan.set({ x: 0, y: 0 }); }
+  }
+
+  resetZoom(): void { this.zoom.set(1); this.pan.set({ x: 0, y: 0 }); }
+
+  onWheel(ev: WheelEvent): void {
+    ev.preventDefault();
+    this.zoomBy(ev.deltaY < 0 ? 1.15 : 1 / 1.15);
+  }
+
+  onPointerDown(ev: PointerEvent): void {
+    if (this.zoom() === 1) { return; }
+    this.dragging = true;
+    (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+  }
+
+  onPointerMove(ev: PointerEvent): void {
+    if (!this.dragging) { return; }
+    this.pan.update(p => ({ x: p.x + ev.movementX, y: p.y + ev.movementY }));
+  }
+
+  onPointerUp(): void { this.dragging = false; }
+
+  // ---- actions -----------------------------------------------------------------------------------------------------
 
   open(i: CmpInfo | null): void { if (i) { (window as any).myElectron.sendToMain('open-media-file', i.path); } }
   reveal(i: CmpInfo | null): void { if (i) { (window as any).myElectron.sendToMain('open-in-explorer', i.path); } }
 
-  openBoth(): void {
-    const l = this.left(), r = this.right();
-    if (!l || !r) { return; }
+  openAll(): void {
+    const list = this.live();
+    if (!list.length) { return; }
     const a = this.appState();
-    (window as any).myElectron.sendToMain('open-many-files', (a && a.preferredVideoPlayer) || '', [l.path, r.path], (a && a.videoPlayerArgs) || '');
+    (window as any).myElectron.sendToMain('open-many-files', (a && a.preferredVideoPlayer) || '', list.map(l => l.path), (a && a.videoPlayerArgs) || '');
   }
 
-  /** keep one, send the other to the Recycle Bin (only videos that are in the library) */
-  canRemove(side: 'left' | 'right'): boolean {
-    const i = side === 'left' ? this.left() : this.right();
-    return !!i && !!i.element && i.online;
+  /** keep one, send the other to the Recycle Bin (only when exactly two videos are compared) */
+  canRemove(i: number): boolean {
+    if (this.sources().length !== 2) { return false; }
+    const info = this.infos()[i];
+    return !!info && !!info.element && info.online;
   }
 
-  keep(side: 'left' | 'right'): void {
-    const remove = side === 'left' ? 'right' : 'left';
-    if (!this.canRemove(remove)) { return; }
-    if (this.confirm() !== side) { this.confirm.set(side); return; }
-    const victim = (remove === 'left' ? this.left() : this.right())!;
+  keep(i: number): void {
+    if (!this.canRemove(i)) { return; }
+    const other = i === 0 ? 1 : 0;
+    if (!this.canRemove(other)) { return; }
+    if (this.confirm() !== i) { this.confirm.set(i); return; }
+    const victim = this.infos()[other]!;
     this.bulk.recycle([victim.element!]);
     this.bulk.message.set(`“${victim.name}” moved to the Recycle Bin.`);
-    this.confirm.set('');
+    this.confirm.set(-1);
   }
 }

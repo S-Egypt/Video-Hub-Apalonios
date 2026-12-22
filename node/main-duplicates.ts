@@ -22,9 +22,22 @@ import type {
 
 let cancelRequested = false;
 let running = false;
+let pauseRequested = false;
 
 export function cancelDuplicateSearch(): void {
   cancelRequested = true;
+  pauseRequested = false;
+}
+
+/** pause / resume the search loop (it finishes the video it is comparing right now) */
+export function pauseDuplicateSearch(): void { pauseRequested = true; send('dup-paused', true); }
+export function resumeDuplicateSearch(): void { pauseRequested = false; send('dup-paused', false); }
+
+function waitWhilePaused(): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => { if (!pauseRequested || cancelRequested) { resolve(); return; } setTimeout(check, 150); };
+    check();
+  });
 }
 
 export function isCancelRequested(): boolean { return cancelRequested; }
@@ -99,7 +112,7 @@ export async function loadFingerprints(
 
   for (let i = 0; i < reps.length; i++) {
     try {
-      const st = await fs.promises.stat(fingerprintPath(reps[i].hash));
+      const st = await fs.promises.stat(fingerprintPath(reps[i].hash, reps[i].profile));
       const n = Math.floor((st.size - FP_HEADER_BYTES) / 8);
       if (n > 0) { present.push(reps[i]); sizes.push(n); totalFrames += n; } else { missing++; }
     } catch (e) { missing++; }
@@ -113,7 +126,7 @@ export async function loadFingerprints(
 
   for (let i = 0; i < present.length; i++) {
     if (cancelRequested) { return null; }
-    const buf = await fs.promises.readFile(fingerprintPath(present[i].hash));
+    const buf = await fs.promises.readFile(fingerprintPath(present[i].hash, present[i].profile));
     if (buf.toString('ascii', 0, 4) !== FP_MAGIC) {
       missing++;
       vids.push({ idx: present[i].idx, start: cursor, count: 0, interval: 5, duration: 0, adaptive: 0 });
@@ -306,6 +319,7 @@ export async function findDuplicates(items: FpJobItem[], settings: DupSettings):
   if (running) { return; }
   running = true;
   cancelRequested = false;
+  pauseRequested = false;
   const t0 = Date.now();
 
   const progress = (stage: DupProgress['stage'], d: number, t: number) =>
@@ -351,6 +365,7 @@ export async function findDuplicates(items: FpJobItem[], settings: DupSettings):
 
     for (let a = 0; a < L.vids.length; a++) {
       if (cancelRequested) { send('dup-cancelled'); return; }
+      if (pauseRequested) { await waitWhilePaused(); if (cancelRequested) { send('dup-cancelled'); return; } }
       const va = L.vids[a];
       if (va.count === 0) { continue; }
 

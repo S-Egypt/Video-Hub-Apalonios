@@ -135,6 +135,17 @@
     [ngStyle]="{ height: imgHeight() + 'px' }"
   >
 
+    @if (showCheckboxes() && video.cleanName !== '*FOLDER*') {
+      <label
+        class="thumb-check"
+        [class.dark]="darkMode()"
+        title="{{ video.selected ? 'BUTTONS.unselectFile' : 'BUTTONS.selectFile' | translate }}"
+        (click)="$event.stopPropagation()"
+      >
+        <input type="checkbox" [checked]="video.selected" (change)="toggleSelected($event)">
+      </label>
+    }
+
     <img
       class="full-filmstrip"
       [ngStyle]="{ height: imgHeight() + 'px',

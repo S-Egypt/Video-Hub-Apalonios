@@ -104,6 +104,54 @@
   padding: 6px 5px;
 }
 
+// + / - buttons beside the gear: toolbar icon size, separate from the gallery size
+.toolbar-size {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  right: 34px;
+  top: 7px;
+  z-index: 2;
+}
+
+.toolbar-size-btn {
+  background: rgba(128, 128, 128, 0.15);
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: 3px;
+  color: #555;
+  cursor: pointer;
+  font-size: 13px;
+  height: 16px;
+  line-height: 12px;
+  padding: 0;
+  width: 16px;
+
+  &:hover {
+    background: rgba(128, 128, 128, 0.35);
+  }
+}
+
+// scale the ribbon buttons / icons with the toolbar icon size (CSS variable set from the home component)
+.all-settings {
+  .defaultSettingsButton {
+    min-width: calc(21px * var(--tb-icon-size, 1));
+    max-width: calc(21px * var(--tb-icon-size, 1));
+    min-height: calc(21px * var(--tb-icon-size, 1));
+    max-height: calc(21px * var(--tb-icon-size, 1));
+    padding: calc(2px * var(--tb-icon-size, 1));
+  }
+
+  .flatSettingsButton {
+    min-width: calc(15px * var(--tb-icon-size, 1));
+  }
+
+  app-icon svg {
+    display: block;
+    height: calc(15px * var(--tb-icon-size, 1));
+    width: calc(15px * var(--tb-icon-size, 1));
+  }
+}
+
 .settings-modal {
   background-color: variables.$gray-10;
   border: 1px solid variables.$gray-50;
@@ -211,6 +259,29 @@
 
   &:hover {
     color: variables.$pretty-red;
+  }
+}
+
+// the file that is being imported / extracted right now, under the progress donut
+.import-current-file {
+  background: rgba(0, 0, 0, 0.65);
+  border-radius: 4px;
+  color: white;
+  font-size: 11px;
+  max-width: 320px;
+  overflow: hidden;
+  padding: 2px 6px;
+  pointer-events: none;
+  position: fixed;
+  right: 6px;
+  text-overflow: ellipsis;
+  top: 60px;
+  white-space: nowrap;
+  z-index: 9999;
+
+  &-dark {
+    background: rgba(255, 255, 255, 0.85);
+    color: #222;
   }
 }
 
@@ -335,4 +406,61 @@
 // table view: leave room for the column header (rows are 36px high, the header is 34px)
 .gallery-container.table-view {
   margin-top: 34px;
+}
+
+// selection panel at the bottom of the sidebar (checkboxes over the thumbnails)
+.selection-panel {
+  border-top: 1px solid variables.$gray-30;
+  font-size: 12px;
+  margin: 10px 5px 0;
+  padding: 8px 4px;
+
+  .grow { flex: 1; }
+}
+
+.selection-head {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.selection-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.selection-message {
+  font-size: 11px;
+  line-height: 1.4;
+  margin: 6px 0;
+  opacity: .8;
+
+  a { cursor: pointer; text-decoration: underline; }
+}
+
+.selection-panel-dark {
+  border-top-color: variables.$gray-70;
+}
+
+.dbtn {
+  background: rgba(128, 128, 128, 0.15);
+  border: 1px solid rgba(128, 128, 128, 0.55);
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  padding: 4px 10px;
+
+  &:hover { background: rgba(128, 128, 128, 0.3); }
+
+  &.tiny { font-size: 11px; padding: 2px 7px; }
+
+  &.danger { border-color: #c0392b; color: #d05555; }
+}
+
+.sidebar-library-manager {
+  display: block;
+  margin: 8px 5px 4px;
+  width: calc(100% - 10px);
 }

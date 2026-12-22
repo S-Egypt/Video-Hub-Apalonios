@@ -8,7 +8,17 @@ import { FilePathService } from '../components/views/file-path.service';
 import { normPath } from '../components/views/table/table-columns';
 
 import type { ImageElement } from '../../../interfaces/final-object.interface';
-import type { MoveJob, MoveResult } from '../../../interfaces/duplicates.interface';
+import type { CopyOptions, CopyPolicy, MoveJob, MoveResult } from '../../../interfaces/duplicates.interface';
+
+/** the IrfanView-style move / copy dialog: what is being moved or copied and the destination list */
+export interface FileOpRequest {
+  kind: 'move' | 'copy';
+  items: ImageElement[];
+  dests: string[];       // remembered destinations of this action (max 14, like IrfanView)
+  selected: number;      // index into `dests` (or -1)
+}
+
+const DEST_LIMIT = 14;
 
 /**
  * Actions on many videos at once (table view checkboxes, duplicate results ...)
@@ -20,12 +30,16 @@ export class BulkActionsService {
   tagsInSelection = signal<string[]>([]);
   message = signal('');
   moveState = signal<{ done: number, total: number, failed: number } | null>(null);
+  copyState = signal<{ done: number, total: number, failed: number } | null>(null);
   /** bumped when elements were removed / changed so the gallery re-runs its filters */
   viewRefresh = signal(0);
+  /** the move / copy dialog (IrfanView style) */
+  fileOp = signal<FileOpRequest | null>(null);
 
   private lastToggled: ImageElement | null = null;
   private pickCallbacks = new Map<string, (folder: string) => void>();
   private moveInfo = { total: 0, done: 0, failed: 0, outsideLibrary: 0 };
+  private copyInfo = { total: 0, done: 0, failed: 0 };
 
   constructor(
     private imageElementService: ImageElementService,
@@ -46,7 +60,7 @@ export class BulkActionsService {
 
     on('files-moved', (res: MoveResult) => {
       const e = this.imageElementService.imageElements[res.idx];
-      if (res.ok && e) { this.applyMove(e, res.to); } else { this.moveInfo.failed++; }
+      if (res.ok && e && !res.shortcut) { this.applyMove(e, res.to); } else { if (!res.ok) { this.moveInfo.failed++; } }
       this.moveInfo.done++;
       this.moveState.set({ done: this.moveInfo.done, total: this.moveInfo.total, failed: this.moveInfo.failed });
     });
@@ -61,6 +75,18 @@ export class BulkActionsService {
       this.imageElementService.finalArrayNeedsSaving = true;
       this.viewRefresh.update(v => v + 1);
       this.refresh();
+    });
+
+    on('files-copied', (res: MoveResult) => {
+      if (!res.ok) { this.copyInfo.failed++; }
+      this.copyInfo.done++;
+      this.copyState.set({ done: this.copyInfo.done, total: this.copyInfo.total, failed: this.copyInfo.failed });
+    });
+
+    on('files-copy-finished', (r: { ok: number, failed: number }) => {
+      this.copyState.set(null);
+      this.message.set(`Copied ${r.ok} file${r.ok === 1 ? '' : 's'}` + (r.failed ? `, ${r.failed} failed` : ''));
+      this.viewRefresh.update(v => v + 1);
     });
 
     on('file-deleted', () => { this.refresh(); });
@@ -206,7 +232,7 @@ export class BulkActionsService {
     (window as any).myElectron.sendToMain('export-catalog-csv', this.catalogRows(items || this.selected()));
   }
 
-  // ---------------------------------------------------------------- move
+  // ---------------------------------------------------------------- move / copy (IrfanView-style dialog)
 
   pickFolder(title: string, callback: (folder: string) => void): void {
     const purpose = 'pick-' + Date.now() + '-' + Math.round(Math.random() * 1e6);
@@ -214,20 +240,91 @@ export class BulkActionsService {
     (window as any).myElectron.sendToMain('pick-folder', purpose, title);
   }
 
-  moveSelected(): void {
-    const items = this.selected();
-    this.pickFolder('Move the selected videos to…', (dest) => this.moveElements(items, dest));
+  /** remembered destinations of one action ('move' / 'copy'), most recently used first */
+  rememberedDests(kind: 'move' | 'copy'): string[] {
+    try { return JSON.parse(localStorage.getItem('vha-file-dests:' + kind) || '[]'); } catch (e) { return []; }
   }
 
-  moveElements(items: ImageElement[], dest: string): void {
+  private rememberDest(kind: 'move' | 'copy', dest: string): void {
+    const list = [dest, ...this.rememberedDests(kind).filter((d) => d !== dest)].slice(0, DEST_LIMIT);
+    try {
+      localStorage.setItem('vha-file-dests:' + kind, JSON.stringify(list));
+      localStorage.setItem('vha-file-last:' + kind, dest);
+    } catch (e) { /* ignore */ }
+  }
+
+  /** the destination that was used last time (pre-selected when the dialog opens) */
+  lastDest(kind: 'move' | 'copy'): string {
+    try { return localStorage.getItem('vha-file-last:' + kind) || ''; } catch (e) { return ''; }
+  }
+
+  /** open the IrfanView-style dialog: list of destinations, browse, folder numbers, policy */
+  openFileOp(kind: 'move' | 'copy', items?: ImageElement[]): void {
+    const list = items || this.selected();
+    const online = list.filter(e => this.isOnline(e));
+    if (!online.length) { this.message.set('None of these videos is on a connected drive.'); return; }
+    const dests = this.rememberedDests(kind);
+    const last = this.lastDest(kind);
+    const selected = last ? dests.indexOf(last) : (dests.length ? 0 : -1);
+    this.fileOp.set({ kind, items: online, dests, selected });
+  }
+
+  moveSelected(): void { this.openFileOp('move'); }
+
+  copySelected(): void { this.openFileOp('copy'); }
+
+  cancelFileOp(): void { this.fileOp.set(null); }
+
+  /** browse for one destination row (adds a row when needed) */
+  browseFileOpDest(i: number): void {
+    const req = this.fileOp();
+    if (!req) { return; }
+    this.pickFolder(req.kind === 'move' ? 'Move the videos to…' : 'Copy the videos to…', (dest) => {
+      this.fileOp.update(cur => {
+        if (!cur) { return cur; }
+        const dests = cur.dests.slice();
+        if (i >= 0 && i < dests.length) { dests[i] = dest; } else { dests.push(dest); }
+        return { ...cur, dests, selected: i >= 0 && i < dests.length ? i : dests.length - 1 };
+      });
+    });
+  }
+
+  selectFileOpDest(i: number): void {
+    this.fileOp.update(cur => cur ? { ...cur, selected: i } : cur);
+  }
+
+  /** run the move / copy: `dest` is the chosen folder, `options` the policy and shortcut choice */
+  performFileOp(dest: string, options: CopyOptions): void {
+    const req = this.fileOp();
+    if (!req || !dest) { return; }
+    const items = req.items;
+    this.fileOp.set(null);
+    this.rememberDest(req.kind, dest);
+
+    if (req.kind === 'move') {
+      this.moveInfo = { total: items.length, done: 0, failed: 0, outsideLibrary: 0 };
+      this.moveState.set({ done: 0, total: items.length, failed: 0 });
+      const jobs: MoveJob[] = items.map(e => ({ idx: e.index, from: this.fullPath(e) }));
+      (window as any).myElectron.sendToMain('move-files', jobs, dest, options);
+    } else {
+      this.copyInfo = { total: items.length, done: 0, failed: 0 };
+      this.copyState.set({ done: 0, total: items.length, failed: 0 });
+      const jobs: MoveJob[] = items.map(e => ({ idx: e.index, from: this.fullPath(e) }));
+      (window as any).myElectron.sendToMain('copy-files', jobs, dest, options);
+    }
+  }
+
+  /** move without the dialog (used by other screens) */
+  moveElements(items: ImageElement[], dest: string, options?: CopyOptions): void {
     const online = items.filter(e => this.isOnline(e));
     const skipped = items.length - online.length;
     if (!online.length) { this.message.set('None of these videos is on a connected drive.'); return; }
     this.moveInfo = { total: online.length, done: 0, failed: 0, outsideLibrary: 0 };
     this.moveState.set({ done: 0, total: online.length, failed: 0 });
     if (skipped) { this.message.set(`${skipped} offline video${skipped === 1 ? '' : 's'} skipped.`); }
+    this.rememberDest('move', dest);
     const jobs: MoveJob[] = online.map(e => ({ idx: e.index, from: this.fullPath(e) }));
-    (window as any).myElectron.sendToMain('move-files', jobs, dest);
+    (window as any).myElectron.sendToMain('move-files', jobs, dest, options || { policy: 'rename', shortcuts: false });
   }
 
   /** update the hub entry after the file moved on disk (tags, stars, thumbnails stay: they follow the hash) */

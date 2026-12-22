@@ -48,13 +48,36 @@ let total = 0;
 let skippedOffline = 0;
 let failed = 0;
 let lastSent = 0;
+let paused = false;
 
-export function fingerprintFolder(): string {
-  return path.join(GLOBALS.selectedOutputFolder, 'vha-' + GLOBALS.hubName, 'fingerprints');
+/**
+ * The folder of one fingerprint set. The main set lives directly in `fingerprints/`; every named copy with its own
+ * sampling parameters gets a sub-folder of the same name (so several sets can exist side by side).
+ */
+export function fingerprintFolder(profile?: string): string {
+  const base = path.join(GLOBALS.selectedOutputFolder, 'vha-' + GLOBALS.hubName, 'fingerprints');
+  const safe = safeProfile(profile);
+  return safe ? path.join(base, safe) : base;
 }
 
-export function fingerprintPath(fileHash: string): string {
-  return path.join(fingerprintFolder(), fileHash + '.fp');
+/** keep a fingerprint-set name usable as a folder name (no path separators, no reserved characters) */
+export function safeProfile(profile: string): string {
+  return String(profile || '').trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '').slice(0, 40);
+}
+
+export function fingerprintPath(fileHash: string, profile?: string): string {
+  return path.join(fingerprintFolder(profile), fileHash + '.fp');
+}
+
+/** every named fingerprint set of this hub (the main set is not listed) */
+export function listFingerprintSets(): Promise<string[]> {
+  return new Promise((resolve) => {
+    const base = path.join(GLOBALS.selectedOutputFolder, 'vha-' + GLOBALS.hubName, 'fingerprints');
+    fs.readdir(base, { withFileTypes: true }, (err, entries: any[]) => {
+      if (err) { resolve([]); return; }
+      resolve(entries.filter((e) => e.isDirectory()).map((e) => e.name).sort());
+    });
+  });
 }
 
 function send(channel: string, ...args: any[]): void {
@@ -65,26 +88,57 @@ function sendProgress(current: string, force?: boolean): void {
   const now = Date.now();
   if (!force && now - lastSent < 200) { return; }
   lastSent = now;
-  const p: FpProgress = { done, total, skippedOffline, failed, current };
+  const p: FpProgress = { done, total, skippedOffline, failed, current, paused };
   send('fp-progress', p);
 }
 
-/** Which of the given hashes already have a fingerprint file? */
-export function countFingerprinted(hashes: string[]): Promise<number> {
+/** Which of the given videos already have a fingerprint file (each one in its own fingerprint set)? */
+export function countFingerprinted(items: { hash: string, profile?: string }[]): Promise<number> {
   return new Promise((resolve) => {
-    fs.readdir(fingerprintFolder(), (err, files: string[]) => {
-      if (err) { resolve(0); return; }
-      const have = new Set<string>();
-      files.forEach((f: string) => { if (f.endsWith('.fp')) { have.add(f.slice(0, -3)); } });
+    const dir = new Map<string, Set<string>>();
+    let left = 0;
+    const register = (profile: string | undefined) => {
+      const key = safeProfile(profile);
+      if (dir.has(key)) { return; }
+      dir.set(key, new Set());
+      left++;
+      fs.readdir(fingerprintFolder(key), (err, files: string[]) => {
+        const have = dir.get(key);
+        (files || []).forEach((f: string) => { if (f.endsWith('.fp')) { have.add(f.slice(0, -3)); } });
+        if (--left === 0) { count(); }
+      });
+    };
+    const count = () => {
       let n = 0;
-      hashes.forEach((h: string) => { if (have.has(h)) { n++; } });
+      items.forEach((it) => {
+        const key = safeProfile(it.profile);
+        if (dir.has(key) && dir.get(key).has(it.hash)) { n++; }
+      });
       resolve(n);
-    });
+    };
+    const profiles = new Set<string>();
+    items.forEach((it) => { profiles.add(safeProfile(it.profile)); });
+    if (!profiles.size) { resolve(0); return; }
+    profiles.forEach(register);
   });
+}
+
+/** pause / resume the running indexing job (takes effect after the file that is being read right now) */
+export function pauseFingerprinting(): void {
+  paused = true;
+  if (fpQueue) { fpQueue.pause(); }
+  sendProgress('', true);
+}
+
+export function resumeFingerprinting(): void {
+  paused = false;
+  if (fpQueue) { fpQueue.resume(); }
+  sendProgress('', true);
 }
 
 export function cancelFingerprinting(): void {
   cancelled = true;
+  paused = false;
   if (fpQueue) { fpQueue.kill(); }
   liveChildren.forEach((c: any) => { try { c.kill(); } catch (e) { /* ignore */ } });
   liveChildren.clear();
@@ -95,6 +149,7 @@ export function startFingerprinting(items: FpJobItem[], settings: FpSettings): v
 
   if (fpQueue) { fpQueue.kill(); }
   cancelled = false;
+  paused = false;
   done = 0; total = items.length; skippedOffline = 0; failed = 0;
 
   fs.mkdirSync(fingerprintFolder(), { recursive: true });
@@ -125,7 +180,8 @@ export function startFingerprinting(items: FpJobItem[], settings: FpSettings): v
 
 async function processOne(item: FpJobItem, defaults: SamplingSettings): Promise<void> {
 
-  const out = fingerprintPath(item.hash);
+  const profile = safeProfile(item.profile);
+  const out = fingerprintPath(item.hash, profile);
   const base = GLOBALS.selectedSourceFolders[item.inputSource];
 
   try {
@@ -156,6 +212,7 @@ async function processOne(item: FpJobItem, defaults: SamplingSettings): Promise<
     buf.writeUInt32LE(Math.round(item.duration), 8);
     buf.writeUInt32LE(hashes.length / 2, 12);
     for (let i = 0; i < hashes.length; i++) { buf.writeUInt32LE(hashes[i], FP_HEADER_BYTES + i * 4); }
+    fs.mkdirSync(path.dirname(out), { recursive: true });
     await fs.promises.writeFile(out + '.tmp', buf);
     await fs.promises.rename(out + '.tmp', out);
   } catch (e) {

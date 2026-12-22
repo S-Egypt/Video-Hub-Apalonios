@@ -28,6 +28,8 @@ export interface RepairOptions {
 
 let queue: any = null;
 let cancelled = false;
+let paused = false;
+let lastProg: any = { done: 0, total: 0, created: 0, offline: 0, failed: 0, current: '' };
 
 function send(channel: string, ...args: any[]): void {
   try { GLOBALS.angularApp.sender.send(channel, ...args); } catch (e) { /* window gone */ }
@@ -43,14 +45,14 @@ function nonEmpty(p: string): Promise<boolean> {
 
 interface Have { thumbnail: boolean; storyboard: boolean; clips: boolean; fingerprint: boolean; }
 
-async function whatExists(hash: string): Promise<Have> {
+async function whatExists(hash: string, profile?: string): Promise<Have> {
   const base = outputFolder();
   const [t, f, c, ct, fp] = await Promise.all([
     nonEmpty(path.join(base, 'thumbnails', hash + '.jpg')),
     nonEmpty(path.join(base, 'filmstrips', hash + '.jpg')),
     nonEmpty(path.join(base, 'clips', hash + '.mp4')),
     nonEmpty(path.join(base, 'clips', hash + '.jpg')),
-    nonEmpty(fingerprintPath(hash)),
+    nonEmpty(fingerprintPath(hash, profile)),
   ]);
   return { thumbnail: t, storyboard: f, clips: c && ct, fingerprint: fp };
 }
@@ -90,7 +92,7 @@ export async function scanThumbs(items: ThumbJobItem[]): Promise<void> {
     seen.add(it.hash);
     scan.total++;
     const want = kindsOf(it.inputSource);
-    const have = await whatExists(it.hash);
+    const have = await whatExists(it.hash, it.profile);
     const mT = want.thumbnail && !have.thumbnail, mF = want.storyboard && !have.storyboard, mC = want.clips && !have.clips;
     if (mT) { scan.missingThumb++; }
     if (mF) { scan.missingFilmstrip++; }
@@ -116,7 +118,7 @@ export async function scanFolder(inputSource: number, items: ThumbJobItem[]): Pr
     if (it.inputSource !== inputSource || seen.has(it.hash)) { continue; }
     seen.add(it.hash);
     out.total++;
-    const h = await whatExists(it.hash);
+    const h = await whatExists(it.hash, it.profile);
     if (h.thumbnail) { out.have.thumbnail++; }
     if (h.storyboard) { out.have.storyboard++; }
     if (h.clips) { out.have.clips++; }
@@ -131,13 +133,28 @@ export async function scanFolder(inputSource: number, items: ThumbJobItem[]): Pr
 
 export function cancelThumbRepair(): void {
   cancelled = true;
+  paused = false;
   if (queue) { queue.kill(); }
   send('thumbs-finished', { cancelled: true, failures: [] as ThumbFailure[], created: 0 });
+}
+
+/** pause / resume the repair job (the file being written right now is finished first) */
+export function pauseThumbRepair(): void {
+  paused = true;
+  if (queue) { queue.pause(); }
+  send('thumbs-progress', { ...lastProg, paused: true });
+}
+
+export function resumeThumbRepair(): void {
+  paused = false;
+  if (queue) { queue.resume(); }
+  send('thumbs-progress', { ...lastProg, paused: false });
 }
 
 export async function repairThumbs(items: ThumbJobItem[], workers: number, opts?: RepairOptions): Promise<void> {
 
   cancelled = false;
+  paused = false;
   if (queue) { queue.kill(); }
 
   const options: RepairOptions = opts || {};
@@ -154,7 +171,7 @@ export async function repairThumbs(items: ThumbJobItem[], workers: number, opts?
     idxByHash.set(it.hash, [it.idx]);
 
     const kinds: ExtractKinds = options.kinds ? { ...options.kinds } : kindsOf(it.inputSource);
-    const have = await whatExists(it.hash);
+    const have = await whatExists(it.hash, it.profile);
     const needs = (kinds.thumbnail && (!have.thumbnail || overwrite.thumbnail)) ||
                   (kinds.storyboard && (!have.storyboard || overwrite.storyboard)) ||
                   (kinds.clips && (!have.clips || overwrite.clips));
@@ -169,7 +186,8 @@ export async function repairThumbs(items: ThumbJobItem[], workers: number, opts?
     const now = Date.now();
     if (!force && now - last < 250) { return; }
     last = now;
-    send('thumbs-progress', { ...prog });
+    lastProg = { ...prog, paused };
+    send('thumbs-progress', lastProg);
   };
   const flushScreens = () => {
     if (screensUpdates.length) { send('folder-screens', screensUpdates.splice(0, screensUpdates.length)); }

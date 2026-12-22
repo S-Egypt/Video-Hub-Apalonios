@@ -67,6 +67,7 @@ function probe(fullPath: string): Promise<any | null> {
 
 let queue: any = null;
 let cancelled = false;
+let paused = false;
 
 function send(channel: string, ...args: any[]): void {
   try { GLOBALS.angularApp.sender.send(channel, ...args); } catch (e) { /* window gone */ }
@@ -74,28 +75,43 @@ function send(channel: string, ...args: any[]): void {
 
 export function cancelMediaInfo(): void {
   cancelled = true;
+  paused = false;
   if (queue) { queue.kill(); }
   send('mediainfo-finished', { cancelled: true });
 }
 
+export function pauseMediaInfo(): void {
+  paused = true;
+  if (queue) { queue.pause(); }
+}
+
+export function resumeMediaInfo(): void {
+  paused = false;
+  if (queue) { queue.resume(); }
+}
+
 export function refreshMediaInfo(items: FpJobItem[], workers: number = 2): void {
   cancelled = false;
+  paused = false;
   if (queue) { queue.kill(); }
 
-  const prog: MediaInfoProgress = { done: 0, total: items.length, offline: 0, failed: 0 };
+  const prog: MediaInfoProgress = { done: 0, total: items.length, offline: 0, failed: 0, current: '' };
   let batch: MediaInfoResult[] = [];
   let lastSent = 0;
 
   const flush = (force?: boolean) => {
     if (batch.length && (force || batch.length >= 25)) { send('mediainfo-batch', batch); batch = []; }
     const now = Date.now();
-    if (force || now - lastSent > 250) { lastSent = now; send('mediainfo-progress', { ...prog }); }
+    if (force || now - lastSent > 250) { lastSent = now; send('mediainfo-progress', { ...prog, paused }); }
   };
 
   queue = async.queue((item: FpJobItem, cb: () => void) => {
     if (cancelled) { cb(); return; }
     const src = GLOBALS.selectedSourceFolders[item.inputSource];
     const full = src ? path.join(src.path, item.partialPath, item.fileName) : '';
+
+    prog.current = item.fileName;
+    flush();
 
     const reachable = full ? fs.promises.access(full).then(() => true, () => false) : Promise.resolve(false);
 

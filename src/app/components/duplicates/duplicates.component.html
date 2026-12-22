@@ -51,8 +51,10 @@
         {{ dup.thumbProgress().done }} / {{ dup.thumbProgress().total }} · created {{ dup.thumbProgress().created }}
         @if (dup.thumbProgress().offline) { · {{ dup.thumbProgress().offline }} offline }
         @if (dup.thumbProgress().failed) { · {{ dup.thumbProgress().failed }} failed }
+        @if (dup.thumbProgress().paused) { · <b>paused</b> }
         <br><span class="path">{{ dup.thumbProgress().current }}</span>
       </div>
+      <button class="dbtn" (click)="dup.thumbProgress().paused ? dup.resumeThumbs() : dup.pauseThumbs()">{{ dup.thumbProgress().paused ? 'Resume' : 'Pause' }}</button>
       <button class="dbtn" (click)="dup.cancelThumbs()">Stop</button>
     } @else {
       <button class="dbtn" (click)="dup.scanThumbs()" [disabled]="dup.thumbScanning()">{{ dup.thumbScanning() ? 'Scanning…' : 'Scan for missing' }}</button>
@@ -118,14 +120,23 @@
 
     <div class="bar"><div class="fill" [style.width.%]="fpPercent()"></div></div>
     <div class="hint">{{ dup.fpIndexedCount() }} of {{ totalVideos() }} videos fingerprinted ({{ fpPercent() }}%)</div>
+    @if (dup.fpSets().length) {
+      <div class="hint">
+        Fingerprint copies with their own parameters:
+        @for (s of dup.fpSets(); track s) { <span class="chip">{{ s }}</span> }
+        — a folder uses one of them (Folders tab → Settings… → “Fingerprint set”).
+      </div>
+    }
 
     @if (dup.fpRunning()) {
       <div class="hint">
         Working: {{ dup.fpProgress().done }} / {{ dup.fpProgress().total }}
         @if (dup.fpProgress().skippedOffline) { · {{ dup.fpProgress().skippedOffline }} on offline drives (skipped) }
         @if (dup.fpProgress().failed) { · {{ dup.fpProgress().failed }} failed }
+        @if (dup.fpProgress().paused) { · <b>paused</b> }
         <br><span class="path">{{ dup.fpProgress().current }}</span>
       </div>
+      <button class="dbtn" (click)="dup.fpProgress().paused ? dup.resumeIndexing() : dup.pauseIndexing()">{{ dup.fpProgress().paused ? 'Resume' : 'Pause' }}</button>
       <button class="dbtn" (click)="dup.cancelIndexing()">Stop</button>
     } @else {
       <button class="dbtn primary" (click)="dup.startIndexing()">Index videos</button>
@@ -143,11 +154,62 @@
       <div class="bar"><div class="fill" [style.width.%]="dup.mediaProgress().total ? dup.mediaProgress().done / dup.mediaProgress().total * 100 : 3"></div></div>
       <div class="hint">{{ dup.mediaProgress().done }} / {{ dup.mediaProgress().total }}
         @if (dup.mediaProgress().offline) { · {{ dup.mediaProgress().offline }} offline }
-        @if (dup.mediaProgress().failed) { · {{ dup.mediaProgress().failed }} unreadable }</div>
+        @if (dup.mediaProgress().failed) { · {{ dup.mediaProgress().failed }} unreadable }
+        @if (dup.mediaProgress().paused) { · <b>paused</b> }
+        @if (dup.mediaProgress().current) { <br><span class="path">{{ dup.mediaProgress().current }}</span> }
+      </div>
+      <button class="dbtn" (click)="dup.mediaProgress().paused ? dup.resumeMediaInfo() : dup.pauseMediaInfo()">{{ dup.mediaProgress().paused ? 'Resume' : 'Pause' }}</button>
       <button class="dbtn" (click)="dup.cancelMediaInfo()">Stop</button>
     } @else {
       <button class="dbtn primary" (click)="dup.startMediaInfo(false)">Read missing media info</button>
       <button class="dbtn" (click)="dup.startMediaInfo(true)">Re-read all</button>
+    }
+  </section>
+
+  <!-- ===================== FILES INDEXED MORE THAN ONCE ===================== -->
+  <section>
+    <h2>Files indexed more than once</h2>
+    <p class="hint">
+      The same video can be in the hub several times – the same folder or drive added twice, overlapping folders, a
+      folder moved and re-added. Every extra entry means its thumbnail, storyboard, clips and fingerprint were
+      extracted again, while all of them share the same files on disk. The check only reads the hub; nothing is changed.
+    </p>
+
+    @if (dup.multiIndexRunning()) {
+      <div class="hint">Checking the hub…</div>
+    } @else {
+      <button class="dbtn primary" (click)="dup.checkMultiIndexed()">Check for files indexed more than once</button>
+    }
+
+    @if (dup.multiIndexReport(); as r) {
+      <div class="hint">
+        <b>{{ r.total }}</b> videos checked ·
+        <b [class.err]="r.extraEntries">{{ r.extraEntries }}</b> extra entries in <b>{{ r.groups.length }}</b> files
+        @if (r.extraEntries) {
+          · extracted again needlessly: {{ r.wasted.thumbnail }} thumbnails, {{ r.wasted.storyboard }} storyboards,
+          {{ r.wasted.clips }} clips, {{ r.wasted.fingerprint }} fingerprints
+        } @else { · every file is indexed exactly once. }
+      </div>
+
+      @if (r.groups.length) {
+        <div class="row">
+          <button class="dbtn small danger" (click)="removeAllExtras()">Remove all extra entries (keep the first one of each file)</button>
+        </div>
+        <table class="folders">
+          <tr><th>File</th><th>Entries</th><th>Size</th><th></th></tr>
+          @for (g of r.groups.slice(0, 200); track g.path) {
+            <tr>
+              <td class="path">{{ g.path }}</td>
+              <td><b>{{ g.count }}</b> @if (g.have.fingerprint || g.have.thumbnail) {
+                <span class="hint">({{ g.have.thumbnail }} thumbs, {{ g.have.fingerprint }} fingerprints)</span>
+              }</td>
+              <td>{{ mb(g.bytes) }}</td>
+              <td><button class="dbtn small" (click)="removeExtras(g)">Remove {{ g.count - 1 }} extra</button></td>
+            </tr>
+          }
+        </table>
+        @if (r.groups.length > 200) { <div class="hint">… and {{ r.groups.length - 200 }} more.</div> }
+      }
     }
   </section>
 

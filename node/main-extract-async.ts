@@ -95,6 +95,26 @@ function registerKnown(hash: string, inputSource: number, partialPath: string, f
 // Miscellaneous
 let preventSleepIds: number[] = []; // prevent and allow sleep
 
+// the user paused the running import (Progress tab); queues stay paused until resumed
+let importPaused = false;
+
+/** pause the import: the file that is being read right now finishes, nothing new starts */
+export function pauseImport(): void {
+  importPaused = true;
+  if (metadataQueue) { metadataQueue.pause(); }
+  if (thumbQueue) { thumbQueue.pause(); }
+}
+
+export function resumeImport(): void {
+  importPaused = false;
+  if (metadataQueue) { metadataQueue.resume(); }
+  // thumbnails normally wait until every video's details were read
+  if (thumbQueue && (!metadataQueue || metadataQueue.idle())) { thumbQueue.resume(); }
+}
+
+function resumeMetadataQueue(): void { if (metadataQueue && !importPaused) { metadataQueue.resume(); } }
+function resumeThumbQueue(): void { if (thumbQueue && !importPaused) { thumbQueue.resume(); } }
+
 // =====================================================================================================================
 
 resetAllQueues();
@@ -107,6 +127,7 @@ resetAllQueues();
  */
 export function resetAllQueues(): void {
 
+  importPaused = false;
   allowSleep();
 
   // kill all previeous
@@ -129,7 +150,7 @@ export function resetAllQueues(): void {
 
   metadataQueue.drain(() => {
 
-    thumbQueue.resume();
+    resumeThumbQueue();
 
     logPerformance('META QUEUE took ', metaExtractionStartTime);
   });
@@ -187,7 +208,8 @@ function thumbQueueRunner(element: ImageElement, done): void {
       sendCurrentProgress( // TODO check whether sending data off by 1
         thumbsDone,
         thumbsDone + thumbQueue.length() + 1,
-        'importingScreenshots'
+        'importingScreenshots',
+        element.fileName
       );
       thumbsDone++;
 
@@ -238,11 +260,11 @@ export function metadataQueueRunner(file: TempMetadataQueueObject, done): void {
     console.log(' - DEMO LIMIT REACHED - CANCELING SCAN !!!');
     sendCurrentProgress(50, 50, 'done');
     metadataQueue.kill();
-    thumbQueue.resume();
+    resumeThumbQueue();
     return;
   }
 
-  sendCurrentProgress(metaDone, metaDone + metadataQueue.length() + 1, 'importingMeta');
+  sendCurrentProgress(metaDone, metaDone + metadataQueue.length() + 1, 'importingMeta', file.name);
   metaDone++;
 
   const importFile = () => {
@@ -356,7 +378,7 @@ function superFastSystemScan(inputDir: string, inputSource: number): void {
     // or went to sleep while it was being read) would wipe videos that are perfectly fine -- see `finishScan`.
     finishScan(inputDir, inputSource, files.length).then(() => { lastScanTime.set(inputSource, Date.now()); });
 
-    metadataQueue.resume();
+    resumeMetadataQueue();
 
   });
 
@@ -454,7 +476,7 @@ export function startFileSystemWatching(inputDir: string, inputSource: number, p
     .on('ready', () => {
       console.log('Finished scanning', inputSource);
 
-      metadataQueue.resume();
+      resumeMetadataQueue();
 
       GLOBALS.angularApp.sender.send('all-files-found-in-dir', inputSource, allFoundFilesMap.get(inputSource));
       notifyScanEnded(inputSource);
@@ -726,7 +748,7 @@ export function importFileAnyway(p: { fullPath: string, inputSource: number, nam
   skipLink.add(p.fullPath);
   alreadyInAngular.set(p.fullPath, 1);
   metadataQueue.push({ fullPath: p.fullPath, inputSource: p.inputSource, name: p.name, partialPath: p.partialPath } as TempMetadataQueueObject);
-  metadataQueue.resume();
+  resumeMetadataQueue();
 }
 
 // =====================================================================================================================
@@ -1012,7 +1034,7 @@ async function flushLightWatcher(inputSource: number): Promise<void> {
       }
     }
 
-    metadataQueue.resume();
+    resumeMetadataQueue();
     sendSyncEvent(inputSource, added, removed);
 
   } catch (e) {

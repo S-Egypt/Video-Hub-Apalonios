@@ -24,6 +24,8 @@ interface Form {
   perType: { ext: string; value: number; unit: 's' | 'min' }[];
   // fingerprint sampling of its own
   samplingCustom: boolean; sInterval: number; sLongSamples: number; sLongMinutes: number;
+  // which fingerprint copy (set) this folder uses; '' = the main set
+  fpSet: string; newSetName: string;
 }
 
 interface Row {
@@ -64,7 +66,7 @@ export class FolderDialogComponent {
 
   constructor(
     public fe: FolderExtractService,
-    private dup: DuplicatesService,
+    public dup: DuplicatesService,
     private drives: DrivesService,
     public library: LibraryUiService,
     private sourceFolderService: SourceFolderService,
@@ -86,6 +88,7 @@ export class FolderDialogComponent {
       customClips: false, clipHeight: 144, clipSnippets: DEFAULT_CLIP_SETTINGS.clipSnippets, clipSnippetLength: DEFAULT_CLIP_SETTINGS.clipSnippetLength,
       filtersOn: false, typeMode: 'all', typesText: '', minValue: 0, minUnit: 's', perType: [], minFps: 0, maxFps: 0,
       samplingCustom: false, sInterval: 5, sLongSamples: 0, sLongMinutes: 40,
+      fpSet: '', newSetName: '',
     };
   }
 
@@ -129,6 +132,7 @@ export class FolderDialogComponent {
 
       const own = folder && folder.extract && folder.extract.sampling;
       if (own) { f.samplingCustom = true; f.sInterval = own.interval; f.sLongSamples = own.longSamples; f.sLongMinutes = own.longMinutes; }
+      f.fpSet = (folder && folder.extract && folder.extract.fpVariant) || '';
 
       const flt = folder && folder.filters;
       if (filtersActive(flt)) {
@@ -176,6 +180,12 @@ export class FolderDialogComponent {
     if (Object.keys(custom).length) { out.custom = custom; }
     if (f.fingerprint && f.samplingCustom) {
       out.sampling = { interval: +f.sInterval, longSamples: Math.max(0, Math.floor(+f.sLongSamples || 0)), longMinutes: Math.max(1, +f.sLongMinutes || 40) };
+    }
+    // the fingerprint copy this folder belongs to (a new named copy is created when the videos are indexed)
+    if (f.fingerprint && f.fpSet === '__new__' && f.newSetName.trim()) {
+      out.fpVariant = f.newSetName.trim();
+    } else if (f.fingerprint && f.fpSet && f.fpSet !== '__new__') {
+      out.fpVariant = f.fpSet;
     }
     return out;
   }
@@ -247,10 +257,12 @@ export class FolderDialogComponent {
     const filtersChanged = JSON.stringify(folder.filters || null) !== JSON.stringify(newFilters || null);
     this.pendingFilters = newFilters;
 
-    // fingerprint sampling
+    // fingerprint sampling / fingerprint set
     const oldSampling = this.dup.samplingFor(d.idx);
     const newSampling: SamplingSettings = next.sampling || { ...this.globalSampling() };
     const samplingChanged = newR.aspects.fingerprint && oldR.aspects.fingerprint && JSON.stringify(oldSampling) !== JSON.stringify(newSampling);
+    const oldSet = (folder && folder.extract && folder.extract.fpVariant) || '';
+    const setChanged = newR.aspects.fingerprint && oldR.aspects.fingerprint && (next.fpVariant || '') !== oldSet;
     (['thumbnail', 'storyboard', 'clips', 'fingerprint'] as Key[]).forEach(k => {
       if (newR.aspects[k] && !oldR.aspects[k]) { reasons[k] = 'newly switched on'; }
     });
@@ -258,6 +270,7 @@ export class FolderDialogComponent {
     if (storyChanged && !reasons.storyboard) { reasons.storyboard = 'size / number of screenshots changed'; }
     if (clipChanged && !reasons.clips) { reasons.clips = 'clip settings changed'; }
     if (samplingChanged && !reasons.fingerprint) { reasons.fingerprint = 'sampling changed'; }
+    if (setChanged && !reasons.fingerprint) { reasons.fingerprint = 'fingerprint set changed'; }
 
     if (!Object.values(reasons).some(r => !!r) && !filtersChanged) {   // nothing that touches existing data
       this.fe.setExtract(d.idx, next);

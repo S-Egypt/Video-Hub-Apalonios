@@ -85,6 +85,7 @@ export class FolderExtractService {
       .map(e => ({
         idx: e.index, hash: e.hash, inputSource: e.inputSource, partialPath: e.partialPath, fileName: e.fileName,
         duration: e.duration, fileSize: e.fileSize, screens: e.screens, height: e.height,
+        profile: this.dup.profileFor(e.inputSource),
       }));
   }
 

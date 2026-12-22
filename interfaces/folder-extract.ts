@@ -21,6 +21,7 @@ export interface FolderAspects {
 export interface FolderExtractSettings extends FolderAspects {
   custom?: Partial<ScreenshotSettings>;
   sampling?: SamplingSettings;        // fingerprint sampling of its own; missing = the global setting
+  fpVariant?: string;                 // name of the fingerprint set this folder uses ('' / missing = the main set)
 }
 
 /** the three kinds of pictures / clips ffmpeg creates (fingerprints are a separate job) */

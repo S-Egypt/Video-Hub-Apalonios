@@ -1,0 +1,78 @@
+.backdrop {
+  background: rgba(0, 0, 0, 0.45);
+  bottom: 0;
+  left: 0;
+  position: fixed;
+  right: 0;
+  top: 0;
+  z-index: 800;
+}
+
+.panel {
+  background: #f4f4f4;
+  border: 1px solid #999;
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
+  color: #222;
+  font-size: 13px;
+  left: 50%;
+  max-height: 86vh;
+  max-width: 720px;
+  overflow: auto;
+  padding: 16px 20px;
+  position: fixed;
+  top: 70px;
+  transform: translateX(-50%);
+  width: 92vw;
+  z-index: 801;
+}
+
+h3 { font-size: 17px; margin: 0 0 6px; }
+.hint { opacity: .75; font-size: 12px; line-height: 1.45; margin: 6px 0; }
+
+.policy {
+  border: 1px solid rgba(128, 128, 128, .35);
+  border-radius: 6px;
+  margin: 12px 0;
+  padding: 8px 12px;
+
+  label { display: block; margin: 4px 0; }
+  label.check { margin-top: 6px; opacity: .9; }
+}
+
+.dests { border: 1px solid rgba(128, 128, 128, .35); border-radius: 6px; padding: 6px 8px; }
+.dests-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 600; }
+.grow { flex: 1; }
+
+.dest {
+  align-items: center;
+  border-radius: 4px;
+  display: flex;
+  gap: 8px;
+  padding: 3px 6px;
+
+  &:hover { background: rgba(128, 128, 128, .15); }
+  &.active { background: rgba(59, 130, 246, .15); outline: 1px solid rgba(59, 130, 246, .5); }
+  .path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; font-size: 12px; }
+}
+
+.quick { align-items: center; border-top: 1px solid rgba(128, 128, 128, .25); display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; padding-top: 8px; }
+.quick .dbtn { min-width: 26px; }
+.quick .dbtn.active { background: rgba(59, 130, 246, .25); border-color: #3b82f6; }
+
+.buttons { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+
+.dbtn {
+  background: rgba(128, 128, 128, .15);
+  border: 1px solid rgba(128, 128, 128, .6);
+  border-radius: 4px;
+  color: inherit;
+  cursor: pointer;
+  padding: 5px 12px;
+
+  &:hover { background: rgba(128, 128, 128, .3); }
+  &:disabled { opacity: .45; cursor: default; }
+  &.small { padding: 2px 9px; font-size: 12px; }
+  &.primary { background: #3b82f6; border-color: #2f6fd0; color: #fff; }
+}

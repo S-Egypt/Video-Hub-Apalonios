@@ -10,14 +10,17 @@ import { ImageElement, FinalObject, InputSources } from '../interfaces/final-obj
 import { SettingsObject } from '../interfaces/settings-object.interface';
 import { createDotPlsFile, writeVhaFileToDisk } from './main-support';
 import { replaceThumbnailWithNewImage } from './main-extract';
-import { closeWatcher, startWatcher, extractAnyMissingThumbs, removeThumbnailsNotInHub } from './main-extract-async';
-import { startFingerprinting, cancelFingerprinting, countFingerprinted } from './main-fingerprint';
-import { findDuplicates, cancelDuplicateSearch } from './main-duplicates';
-import { checkFiles, cancelCheck, expandPaths } from './main-check';
-import { scanThumbs, scanFolder, repairThumbs, cancelThumbRepair } from './main-thumbs-repair';
+import { closeWatcher, startWatcher, extractAnyMissingThumbs, removeThumbnailsNotInHub, pauseImport, resumeImport } from './main-extract-async';
+import { startFingerprinting, cancelFingerprinting, countFingerprinted, pauseFingerprinting, resumeFingerprinting, listFingerprintSets } from './main-fingerprint';
+import { findDuplicates, cancelDuplicateSearch, pauseDuplicateSearch, resumeDuplicateSearch } from './main-duplicates';
+import { checkFiles, cancelCheck, expandPaths, pauseCheck, resumeCheck } from './main-check';
+import {
+  scanThumbs, scanFolder, repairThumbs, cancelThumbRepair, pauseThumbRepair, resumeThumbRepair
+} from './main-thumbs-repair';
 import { forceConnectionCheck, forceCleanupScan, importFileAnyway } from './main-extract-async';
-import { refreshMediaInfo, cancelMediaInfo } from './main-mediainfo';
-import { moveFiles, compareFrames, listDrivesAsync, openManyWithPlayer } from './main-files-ops';
+import { refreshMediaInfo, cancelMediaInfo, pauseMediaInfo, resumeMediaInfo } from './main-mediainfo';
+import { moveFiles, copyFiles, compareFrames, listDrivesAsync, openManyWithPlayer } from './main-files-ops';
+import { findMultiIndexed, MultiIndexItem } from './main-multi-index';
 
 /**
  * Set up the listeners
@@ -32,8 +35,8 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
   //   Offline index (fingerprints) & duplicate finder
   // ==================================================================================
 
-  ipc.on('fp-get-stats', (event, hashes: string[]) => {
-    countFingerprinted(hashes).then((n: number) => event.sender.send('fp-stats', n));
+  ipc.on('fp-get-stats', (event, items: { hash: string, profile?: string }[]) => {
+    countFingerprinted(items).then((n: number) => event.sender.send('fp-stats', n));
   });
 
   ipc.on('fp-start', (event, items, settings) => {
@@ -44,6 +47,14 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
     cancelFingerprinting();
   });
 
+  ipc.on('fp-pause', () => { pauseFingerprinting(); });
+  ipc.on('fp-resume', () => { resumeFingerprinting(); });
+
+  /** every named fingerprint copy of this hub (folders can be pointed at one of them) */
+  ipc.on('fp-list-sets', (event) => {
+    listFingerprintSets().then((sets: string[]) => event.sender.send('fp-sets', sets));
+  });
+
   ipc.on('dup-start', (event, items, settings) => {
     findDuplicates(items, settings);
   });
@@ -51,6 +62,9 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
   ipc.on('dup-cancel', () => {
     cancelDuplicateSearch();
   });
+
+  ipc.on('dup-pause', () => { pauseDuplicateSearch(); });
+  ipc.on('dup-resume', () => { resumeDuplicateSearch(); });
 
   // ----- check NEW files against the library -----
   ipc.on('check-pick', (event, mode: 'files' | 'folder') => {
@@ -69,6 +83,8 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
 
   ipc.on('check-start', (event, paths, items, settings) => { checkFiles(paths, items, settings); });
   ipc.on('check-cancel', () => { cancelCheck(); });
+  ipc.on('check-pause', () => { pauseCheck(); });
+  ipc.on('check-resume', () => { resumeCheck(); });
 
   // ----- drives, monitoring, media info, bulk file operations, compare -----
   ipc.on('check-folders-now', () => { forceConnectionCheck(); });
@@ -87,6 +103,8 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
 
   ipc.on('mediainfo-refresh', (event, items, workers) => { refreshMediaInfo(items, workers); });
   ipc.on('mediainfo-cancel', () => { cancelMediaInfo(); });
+  ipc.on('mediainfo-pause', () => { pauseMediaInfo(); });
+  ipc.on('mediainfo-resume', () => { resumeMediaInfo(); });
 
   ipc.on('pick-folder', (event, purpose: string, title: string) => {
     dialog.showOpenDialog(win, { title: title || 'Choose a folder', properties: ['openDirectory', 'createDirectory'] })
@@ -95,8 +113,16 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
       });
   });
 
-  ipc.on('move-files', (event, jobs, destDir: string) => { moveFiles(jobs, destDir); });
+  ipc.on('move-files', (event, jobs, destDir: string, options?) => { moveFiles(jobs, destDir, options); });
+  ipc.on('copy-files', (event, jobs, destDir: string, options) => { copyFiles(jobs, destDir, options); });
   ipc.on('compare-frames', (event, req) => { compareFrames(req); });
+
+  /** the running import (scan / first import) can be paused from the Progress tab */
+  ipc.on('import-pause', () => { pauseImport(); });
+  ipc.on('import-resume', () => { resumeImport(); });
+
+  /** files that are indexed more than once (the same video on disk, several hub entries) */
+  ipc.on('multi-index-check', (event, items: MultiIndexItem[]) => { findMultiIndexed(items); });
 
   ipc.on('open-many-files', (event, execPath: string, files: string[], args: string) => {
     if (!files || !files.length) { return; }
@@ -109,6 +135,8 @@ export function setUpIpcMessages(ipc, win, pathToAppData, systemMessages) {
   ipc.on('thumbs-repair', (event, items, workers, opts) => { repairThumbs(items, workers, opts); });
   ipc.on('folder-scan', (event, inputSource, items) => { scanFolder(inputSource, items); });
   ipc.on('thumbs-cancel', () => { cancelThumbRepair(); });
+  ipc.on('thumbs-pause', () => { pauseThumbRepair(); });
+  ipc.on('thumbs-resume', () => { resumeThumbRepair(); });
 
   /**
    * Export the whole catalog (everything the hub knows, incl. videos on offline drives) as CSV

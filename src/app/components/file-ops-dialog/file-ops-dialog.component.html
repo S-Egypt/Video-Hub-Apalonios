@@ -1,0 +1,61 @@
+@if (bulk.fileOp(); as op) {
+  <div class="backdrop" (click)="bulk.cancelFileOp()"></div>
+  <div class="panel" (click)="$event.stopPropagation()">
+
+    <h3>{{ op.kind === 'move' ? 'Move' : 'Copy' }} file{{ op.items.length === 1 ? '' : 's' }}: ({{ op.items.length }})</h3>
+    <p class="hint">
+      Adding a path by hand or with <b>Browse</b> creates the folder when it does not exist.
+      The last used destination is pre-selected; both the list and the last destination are remembered.
+    </p>
+
+    <div class="policy">
+      <b>If a file with the same name already exists:</b>
+      <label><input type="radio" name="policy" value="overwrite" [checked]="policy() === 'overwrite'" (change)="policy.set('overwrite')">
+        Overwrite the existing file (at your own risk)</label>
+      <label><input type="radio" name="policy" value="rename" [checked]="policy() === 'rename'" (change)="policy.set('rename')">
+        Keep both – rename the new file, like “name - Copy.ext” (recommended)</label>
+      <label><input type="radio" name="policy" value="numbered" [checked]="policy() === 'numbered'" (change)="policy.set('numbered')">
+        Create a numbered copy, like “name (1).ext”</label>
+      @if (op.kind === 'copy') {
+        <label class="check">
+          <input type="checkbox" [checked]="shortcuts()" (change)="shortcuts.set(!!$event.target.checked)">
+          Create a shortcut ({{ isWindows() ? '.lnk' : 'symbolic link' }}) instead of copying the file
+        </label>
+      }
+    </div>
+
+    <div class="dests">
+      <div class="dests-head">
+        <span>Destination folder</span>
+        <span class="grow"></span>
+        <button class="dbtn small" (click)="bulk.browseFileOpDest(-1)">Browse…</button>
+      </div>
+
+      @for (d of op.dests; track $index; let i = $index) {
+        <div class="dest" [class.active]="op.selected === i" (click)="bulk.selectFileOpDest(i)">
+          <input type="radio" name="dest" [checked]="op.selected === i" (change)="bulk.selectFileOpDest(i)">
+          <span class="path" [title]="d">{{ i + 1 }}. {{ d }}</span>
+          <button class="dbtn small" (click)="$event.stopPropagation(); bulk.browseFileOpDest(i)">Browse</button>
+        </div>
+      } @empty {
+        <div class="hint">No destination yet – use <b>Browse…</b> to pick a folder.</div>
+      }
+
+      @if (op.dests.length) {
+        <div class="quick">
+          <span class="hint">Use folder nr.:</span>
+          @for (d of op.dests; track $index; let i = $index) {
+            <button class="dbtn small" [class.active]="op.selected === i" (click)="bulk.selectFileOpDest(i)">{{ i + 1 }}</button>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="buttons">
+      <button class="dbtn" (click)="bulk.cancelFileOp()">Cancel</button>
+      <button class="dbtn primary" [disabled]="!chosenDest()" (click)="confirm()">
+        {{ op.kind === 'move' ? 'Move' : 'Copy' }} {{ op.items.length }} file{{ op.items.length === 1 ? '' : 's' }}
+      </button>
+    </div>
+  </div>
+}

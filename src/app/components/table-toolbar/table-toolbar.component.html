@@ -46,8 +46,11 @@
         <button (click)="toggle('rating')" [class.active]="panel() === 'rating'">★ Rating ▾</button>
         <button (click)="toggle('tags')" [class.active]="panel() === 'tags'">🏷 Tags ▾</button>
         <button (click)="bulk.moveSelected()" title="Move the files to another folder">📁 Move…</button>
+        <button (click)="bulk.copySelected()" title="Copy the files to another folder">⎘ Copy…</button>
         <button (click)="bulk.open(appState())" title="Open in your video player">▶ Open</button>
-        @if (bulk.selectedCount() === 2) { <button (click)="compare()" title="Compare these two videos">⇄ Compare</button> }
+        @if (bulk.selectedCount() >= 2 && bulk.selectedCount() <= 4) {
+          <button (click)="compare()" title="Compare these videos">⇄ Compare</button>
+        }
         <button class="danger" (click)="recycle()">
           {{ confirmRecycle() ? 'Click again: Recycle ' + bulk.selectedCount() : '🗑 Recycle' }}
         </button>

@@ -49,6 +49,7 @@ export type SettingsButtonKey = 'autoFileTags'
  | 'resolutionFilter'
  | 'returnToFirstScreenshot'
  | 'showClips'
+ | 'showCheckboxes'
  | 'showDeleteOption'
  | 'showDetails'
  | 'showDetails2'
@@ -199,6 +200,7 @@ export const SettingsButtonsGroups: SettingsButtonKey[][] = [
     'hoverScrub',
     'thumbAutoAdvance',
     'returnToFirstScreenshot',
+    'showCheckboxes',
   ],
   [ // 10 - Clips view
     'muteClips',
@@ -670,6 +672,15 @@ export const SettingsButtons: SettingsButtonsType = {
     hidden: false,
     iconName: 'icon-show-details',
     title: 'BUTTONS.showDetailsHint',
+    toggled: false
+  },
+  'showCheckboxes': {
+    description: 'BUTTONS.showCheckboxesDescription',
+    hidden: true,
+    iconName: 'icon-show-details-2',
+    moreInfo: 'BUTTONS.showCheckboxesMoreInfo',
+    settingsHeading: 'SETTINGS.thumbnailHeading',
+    title: 'BUTTONS.showCheckboxesHint',
     toggled: false
   },
   'showDetails2': {

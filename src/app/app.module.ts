@@ -68,6 +68,7 @@ import { FolderDialogComponent } from './components/folder-dialog/folder-dialog.
 import { LibraryManagerComponent } from './components/library-manager/library-manager.component';
 import { TableRowComponent } from './components/views/table/table-row.component';
 import { TableToolbarComponent } from './components/table-toolbar/table-toolbar.component';
+import { FileOpsDialogComponent } from './components/file-ops-dialog/file-ops-dialog.component';
 import { StatisticsComponent } from './components/statistics/statistics.component';
 import { SvgDefinitionsComponent } from './components/icon/svg-definitions.component';
 import { TagColorPickerComponent } from './components/tag-color-picker/tag-color-picker.component';
@@ -192,6 +193,7 @@ import { YearPipe } from './pipes/year.pipe';
     LibraryManagerComponent,
     TableRowComponent,
     TableToolbarComponent,
+    FileOpsDialogComponent,
     StatisticsComponent,
     SvgDefinitionsComponent,
     TagColorPickerComponent,

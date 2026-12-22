@@ -6,6 +6,7 @@ import { FilePathService } from '../file-path.service';
 import { metaAppear, textAppear } from '../../../common/animations';
 
 import { ImageElementService } from './../../../services/image-element.service';
+import { BulkActionsService } from './../../../services/bulk-actions.service';
 import type { ImageElement } from '../../../../../interfaces/final-object.interface';
 import type { VideoClickEmit, RightClickEmit } from '../../../../../interfaces/shared-interfaces';
 
@@ -45,6 +46,7 @@ export class ThumbnailComponent implements OnInit, OnDestroy {
   readonly imgHeight = input<number>();
   readonly largerFont = input<boolean>();
   readonly returnToFirstScreenshot = input<boolean>();
+  readonly showCheckboxes = input<boolean>();
   readonly showFavorites = input<boolean>();
   readonly showMeta = input<boolean>();
   readonly thumbAutoAdvance = input<boolean>();
@@ -61,7 +63,15 @@ export class ThumbnailComponent implements OnInit, OnDestroy {
   constructor(
     public filePathService: FilePathService,
     public imageElementService: ImageElementService,
+    private bulk: BulkActionsService,
   ) { }
+
+  /** checkbox over the thumbnail (only while the "show checkboxes" option is on) */
+  toggleSelected(ev: Event): void {
+    ev.stopPropagation();
+    this.video.selected = !this.video.selected;
+    this.bulk.refresh();
+  }
 
   ngOnInit() {
     // multiple hashes == folder view

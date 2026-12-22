@@ -255,7 +255,12 @@
     "showTableHint": "Table view",
     "libraryManagerDescription": "Library manager: duplicates, compare, check new files, drives",
     "libraryManagerMoreInfo": "Find and manage duplicates, compare two videos, check new files against the library, add whole drives and keep them in sync.",
-    "libraryManagerHint": "Library manager"
+    "libraryManagerHint": "Library manager",
+    "showCheckboxesDescription": "Show a checkbox over every thumbnail; check videos and use the sidebar buttons to move, copy or delete them",
+    "showCheckboxesMoreInfo": "The selection panel appears at the bottom of the sidebar: Move…, Copy… (IrfanView-style destination list, remembered between uses) and Delete (Recycle Bin).",
+    "showCheckboxesHint": "Checkboxes on thumbnails",
+    "selectFile": "Select this video",
+    "unselectFile": "Remove this video from the selection"
   },
   "RIGHTCLICK": {
     "cancelRename": "cancel rename",

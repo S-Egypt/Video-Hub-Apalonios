@@ -65,6 +65,30 @@
           </div>
           <div class="hint">{{ samplingExample(form.sLongSamples, form.sLongMinutes, form.sInterval) }}</div>
         }
+
+        <h4>Fingerprint set</h4>
+        <p class="hint">
+          Every named set is a <b>copy of the fingerprints with its own parameters</b> – the videos of this folder are
+          indexed into the chosen set, all other sets stay untouched. Create a new set to fingerprint the same videos
+          again with different parameters (e.g. finer sampling for short clips).
+        </p>
+        <div class="grid">
+          <label>Fingerprint set
+            <select [(ngModel)]="form.fpSet">
+              <option value="">Main set</option>
+              @for (s of dup.fpSets(); track s) { <option [ngValue]="s">{{ s }}</option> }
+              <option value="__new__">Create a new set…</option>
+            </select>
+          </label>
+          @if (form.fpSet === '__new__') {
+            <label>Name of the new set
+              <input type="text" style="width: 170px" [(ngModel)]="form.newSetName" placeholder="e.g. fine clips, drive D">
+            </label>
+          }
+        </div>
+        @if (form.fpSet === '__new__' && !form.newSetName.trim()) {
+          <div class="hint err">Give the new set a name (or pick “Main set”).</div>
+        }
       }
 
       <h4>Filters</h4>
@@ -123,8 +147,8 @@
         <div class="row-box">
           <div class="rt"><b>{{ r.label }}</b> <span class="why">({{ r.why }})</span></div>
           <div class="hint">{{ r.have }} of {{ r.total }} videos have them already · {{ r.missing }} do not.</div>
-          @if (r.key === 'fingerprint' && r.why === 'sampling changed') {
-            <label class="check"><input type="checkbox" [(ngModel)]="r.fill"> <span>Re-index this folder's videos with the new sampling (the old fingerprints are replaced)</span></label>
+          @if (r.key === 'fingerprint' && (r.why === 'sampling changed' || r.why === 'fingerprint set changed')) {
+            <label class="check"><input type="checkbox" [(ngModel)]="r.fill"> <span>Re-index this folder's videos with the new settings (their old fingerprints stay in the previous set)</span></label>
           } @else if (r.missing > 0) {
             <label class="check"><input type="checkbox" [(ngModel)]="r.fill"> <span>Create them for the {{ r.missing }} videos that do not have them yet</span></label>
           }

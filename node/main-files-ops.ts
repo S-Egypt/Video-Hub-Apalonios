@@ -7,6 +7,7 @@
  */
 
 import * as path from 'path';
+import { shell } from 'electron';
 const fs = require('fs');
 const spawn = require('child_process').spawn;
 const os = require('os');
@@ -15,19 +16,34 @@ const ffmpegPath: string = require('ffmpeg-static').replace('app.asar', 'app.asa
 
 import { GLOBALS } from './main-globals';
 import { noteFileMoved, noteFileMoveFailed } from './main-extract-async';
-import type { MoveJob, MoveResult, CompareFramesRequest, DriveInfo } from '../interfaces/duplicates.interface';
+import type {
+  MoveJob, MoveResult, CopyJob, CopyOptions, CompareFramesRequest, DriveInfo
+} from '../interfaces/duplicates.interface';
 
 function send(channel: string, ...args: any[]): void {
   try { GLOBALS.angularApp.sender.send(channel, ...args); } catch (e) { /* window gone */ }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-//   Move files
+//   Move / copy files
 // ---------------------------------------------------------------------------------------------------------------------
 
 const exists = (p: string): Promise<boolean> => fs.promises.access(p).then(() => true, () => false);
 
-async function uniqueTarget(dir: string, fileName: string): Promise<string> {
+/** "name - Copy.ext", "name - Copy (2).ext", ... -- the Windows way of keeping both files */
+async function copyNamedTarget(dir: string, fileName: string): Promise<string> {
+  const parsed = path.parse(fileName);
+  let candidate = path.join(dir, `${parsed.name} - Copy${parsed.ext}`);
+  let n = 2;
+  while (await exists(candidate)) {
+    candidate = path.join(dir, `${parsed.name} - Copy (${n})${parsed.ext}`);
+    n++;
+  }
+  return candidate;
+}
+
+/** "name (1).ext", "name (2).ext", ... */
+async function numberedTarget(dir: string, fileName: string): Promise<string> {
   const parsed = path.parse(fileName);
   let candidate = path.join(dir, fileName);
   let n = 1;
@@ -38,15 +54,58 @@ async function uniqueTarget(dir: string, fileName: string): Promise<string> {
   return candidate;
 }
 
-async function moveOne(from: string, destDir: string): Promise<string> {
-  const to = await uniqueTarget(destDir, path.basename(from));
+/** the path a file gets in the destination, following the chosen policy */
+async function targetFor(dir: string, fileName: string, policy: CopyOptions['policy']): Promise<string> {
+  const direct = path.join(dir, fileName);
+  if (policy === 'overwrite' || !(await exists(direct))) { return direct; }
+  return policy === 'numbered' ? numberedTarget(dir, fileName) : copyNamedTarget(dir, fileName);
+}
+
+/** create a shortcut / link to the file instead of copying it */
+async function createShortcut(from: string, dir: string, fileName: string, policy: CopyOptions['policy']): Promise<string> {
+  if (process.platform === 'win32') {
+    const base = path.parse(fileName).name;
+    let candidate = path.join(dir, base + '.lnk');
+    let n = 1;
+    while (await exists(candidate)) {
+      candidate = path.join(dir, `${base} (${n}).lnk`);
+      n++;
+    }
+    // the target path is absolute; the shortcut works no matter where the folder is opened from
+    shell.writeShortcutLink(candidate, { target: path.normalize(from) });
+    return candidate;
+  }
+  // macOS / Linux: a symbolic link plays the role of the .lnk
+  const target = await targetFor(dir, fileName, policy);
+  await fs.promises.symlink(path.normalize(from), target, 'file');
+  return target;
+}
+
+async function copyOne(from: string, destDir: string, options: CopyOptions): Promise<string> {
+  const fileName = path.basename(from);
+  if (options.shortcuts) { return createShortcut(from, destDir, fileName, options.policy); }
+  const to = await targetFor(destDir, fileName, options.policy);
+  await fs.promises.copyFile(from, to);
+  return to;
+}
+
+async function moveOne(from: string, destDir: string, options?: CopyOptions): Promise<string> {
+  const policy: CopyOptions['policy'] = options ? options.policy : 'rename';
+  const fileName = path.basename(from);
+
+  if (options && options.shortcuts) {
+    // "create a shortcut instead of moving": the video stays where it is, only the link goes to the destination
+    return createShortcut(from, destDir, fileName, policy);
+  }
+
+  const to = await targetFor(destDir, fileName, policy);
   noteFileMoved(from, to);                       // before the file system events of the move arrive
   try {
     try {
       await fs.promises.rename(from, to);
     } catch (e) {
       // different drive: copy, verify, then remove the original
-      await fs.promises.copyFile(from, to, fs.constants.COPYFILE_EXCL);
+      await fs.promises.copyFile(from, to);
       const [a, b] = await Promise.all([fs.promises.stat(from), fs.promises.stat(to)]);
       if (a.size !== b.size) {
         await fs.promises.unlink(to).catch(() => { /* ignore */ });
@@ -61,7 +120,7 @@ async function moveOne(from: string, destDir: string): Promise<string> {
   }
 }
 
-export async function moveFiles(jobs: MoveJob[], destDir: string): Promise<void> {
+export async function moveFiles(jobs: MoveJob[], destDir: string, options?: CopyOptions): Promise<void> {
   let ok = 0, failed = 0;
   try { await fs.promises.mkdir(destDir, { recursive: true }); } catch (e) { /* reported per file below */ }
 
@@ -71,14 +130,33 @@ export async function moveFiles(jobs: MoveJob[], destDir: string): Promise<void>
       if (path.dirname(path.normalize(job.from)) === path.normalize(destDir)) {
         throw new Error('already in this folder');
       }
-      res.to = await moveOne(job.from, destDir);
+      res.to = await moveOne(job.from, destDir, options);
       res.ok = true; ok++;
+      if (options && options.shortcuts) { res.shortcut = true; }
     } catch (e) {
       res.error = String((e as any).message || e); failed++;
     }
     send('files-moved', res);
   }
   send('files-move-finished', { ok, failed });
+}
+
+/** copy files (never changes the library: a rescan finds the new files) */
+export async function copyFiles(jobs: CopyJob[], destDir: string, options: CopyOptions): Promise<void> {
+  let ok = 0, failed = 0;
+  try { await fs.promises.mkdir(destDir, { recursive: true }); } catch (e) { /* reported per file below */ }
+
+  for (const job of jobs) {
+    const res: MoveResult = { idx: job.idx, ok: false, to: '' };
+    try {
+      res.to = await copyOne(job.from, destDir, options);
+      res.ok = true; ok++;
+    } catch (e) {
+      res.error = String((e as any).message || e); failed++;
+    }
+    send('files-copied', res);
+  }
+  send('files-copy-finished', { ok, failed });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -110,11 +188,9 @@ function grabFrame(file: string, t: number, height: number): Promise<string | nu
 }
 
 export async function compareFrames(req: CompareFramesRequest): Promise<void> {
-  const [a, b] = await Promise.all([
-    grabFrame(req.a.path, req.a.t, req.height),
-    grabFrame(req.b.path, req.b.t, req.height),
-  ]);
-  send('compare-frames-result', { id: req.id, a, b });
+  const items = (req.items || []).slice(0, 4);
+  const frames = await Promise.all(items.map((it) => grabFrame(it.path, it.t, req.height)));
+  send('compare-frames-result', { id: req.id, frames });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -74,3 +74,30 @@
   opacity: 1 !important;
   cursor: not-allowed;
 }
+
+// checkbox over each thumbnail (option "Show checkboxes on thumbnails")
+.thumb-check {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 3px;
+  cursor: pointer;
+  display: flex;
+  height: 16px;
+  left: 4px;
+  padding: 1px;
+  position: absolute;
+  top: 4px;
+  width: 16px;
+  z-index: 2;
+
+  input {
+    cursor: pointer;
+    height: 13px;
+    margin: 0;
+    width: 13px;
+  }
+
+  &.dark {
+    background: rgba(255, 255, 255, 0.25);
+  }
+}

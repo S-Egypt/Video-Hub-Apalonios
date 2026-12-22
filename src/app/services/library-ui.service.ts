@@ -22,10 +22,10 @@ export class LibraryUiService {
   } as ScreenshotSettings);
   tab = signal<LibraryTab>('duplicates');
 
-  compareLeft = signal<CompareSource | null>(null);
-  compareRight = signal<CompareSource | null>(null);
-  /** seconds: time in right video = time in left video + offset (taken from a duplicate match when known) */
-  compareOffset = signal(0);
+  /** the videos in the compare tab (1 .. 4), the first one is the reference for the time offsets */
+  compareSources = signal<CompareSource[]>([]);
+  /** time in video i = time in video 0 + offsets[i] (filled in from duplicate matches) */
+  compareOffsets = signal<number[]>([]);
 
   show(tab?: LibraryTab): void {
     if (tab) { this.tab.set(tab); }
@@ -37,9 +37,25 @@ export class LibraryUiService {
   toggle(): void { this.open.update(v => !v); }
 
   openCompare(left: CompareSource, right: CompareSource, offsetSeconds: number = 0): void {
-    this.compareLeft.set(left);
-    this.compareRight.set(right);
-    this.compareOffset.set(offsetSeconds);
+    this.compareSources.set([left, right]);
+    this.compareOffsets.set([0, offsetSeconds]);
     this.show('compare');
+  }
+
+  /** compare up to four videos at once (table view checkboxes, duplicate groups, ...) */
+  openCompareMany(sources: CompareSource[]): void {
+    const list = sources.filter(s => !!s).slice(0, 4);
+    if (!list.length) { return; }
+    this.compareSources.set(list);
+    this.compareOffsets.set(list.map(() => 0));
+    this.show('compare');
+  }
+
+  setCompareOffset(i: number, seconds: number): void {
+    this.compareOffsets.update(list => {
+      const next = list.slice();
+      next[i] = +seconds || 0;
+      return next;
+    });
   }
 }
